@@ -1,0 +1,345 @@
+import type {
+  CatalogResponseDTO,
+  CreateCellOnRunDTO,
+  CreateTestCaseDTO,
+  EvalSettingsDTO,
+  EvalSseEvent,
+  HealthDetailsDTO,
+  HealthStatusDTO,
+  ListRunCellsParams,
+  ListRunsParams,
+  ListTestCasesParams,
+  RunCellDTO,
+  RunCellsPageDTO,
+  RunDTO,
+  RunsPageDTO,
+  TestCaseDTO,
+  TestCasesPageDTO,
+  TriggerRunResponseDTO,
+  UpdateEvalSettingsDTO,
+  UpdateTestCaseDTO,
+} from '../types/dtos.js';
+import { EvalSvcApiError, toApiError } from './errors.js';
+import { parseSseStream } from './sse.js';
+
+export interface EvalSvcClientOptions {
+  /** Base URL of eval-svc (server-side) or your authenticated proxy. */
+  baseUrl: string;
+  /** Shared `EVAL_INTERNAL_TOKEN` bearer token (or proxy bearer token). */
+  internalToken?: string;
+  /** Optional static RFC-4122 UUID sent as `X-Kf-User-Id` for audit attribution. */
+  userId?: string;
+  /** Optional dynamic header resolver for proxy/session auth. */
+  getHeaders?: () => Record<string, string> | Promise<Record<string, string>>;
+  /** Per-request timeout in ms for non-streaming calls (default 15_000). */
+  timeoutMs?: number;
+  /** Optional fetch implementation override (useful for tests/custom agents). */
+  fetch?: typeof globalThis.fetch;
+}
+
+export interface WaitForCompletionResult {
+  run: RunDTO;
+  cells: RunCellDTO[];
+}
+
+export class EvalSvcClient {
+  private readonly baseUrl: string;
+  private readonly internalToken?: string;
+  private readonly userId?: string;
+  private readonly getHeaders?: EvalSvcClientOptions['getHeaders'];
+  private readonly timeoutMs: number;
+  private readonly fetchImpl: typeof globalThis.fetch;
+
+  readonly health: {
+    healthz: () => Promise<HealthStatusDTO>;
+    readyz: () => Promise<HealthStatusDTO>;
+    health: () => Promise<HealthDetailsDTO>;
+  };
+
+  readonly testCases: {
+    list: (params?: ListTestCasesParams) => Promise<TestCasesPageDTO>;
+    get: (id: string) => Promise<TestCaseDTO>;
+    create: (dto: CreateTestCaseDTO) => Promise<TestCaseDTO>;
+    update: (id: string, dto: UpdateTestCaseDTO) => Promise<TestCaseDTO>;
+    clone: (id: string, name: string) => Promise<TestCaseDTO>;
+    delete: (id: string) => Promise<void>;
+    run: (id: string, opts?: { userId?: string }) => Promise<TriggerRunResponseDTO>;
+    listRuns: (id: string, params?: ListRunsParams) => Promise<RunsPageDTO>;
+    getLatestRun: (id: string) => Promise<RunDTO | null>;
+  };
+
+  readonly runs: {
+    get: (id: string) => Promise<RunDTO>;
+    getLatestBatch: (testCaseIds: string[]) => Promise<RunDTO[]>;
+    listCells: (runId: string, params?: ListRunCellsParams) => Promise<RunCellsPageDTO>;
+    getCell: (runId: string, cellId: string) => Promise<RunCellDTO>;
+    addCell: (runId: string, dto: CreateCellOnRunDTO) => Promise<RunCellDTO>;
+    rerunCell: (runId: string, cellId: string) => Promise<RunCellDTO>;
+    streamEvents: (runId: string, opts?: { signal?: AbortSignal }) => AsyncGenerator<EvalSseEvent>;
+    waitForCompletion: (
+      runId: string,
+      opts?: { signal?: AbortSignal; timeoutMs?: number },
+    ) => Promise<WaitForCompletionResult>;
+  };
+
+  readonly catalog: {
+    getModels: () => Promise<CatalogResponseDTO>;
+    refreshOllama: () => Promise<void>;
+  };
+
+  readonly settings: {
+    get: () => Promise<EvalSettingsDTO>;
+    update: (patch: UpdateEvalSettingsDTO) => Promise<EvalSettingsDTO>;
+  };
+
+  constructor(options: EvalSvcClientOptions) {
+    if (!options?.baseUrl || typeof options.baseUrl !== 'string') {
+      throw new Error('EvalSvcClient requires a non-empty baseUrl');
+    }
+    this.baseUrl = options.baseUrl.replace(/\/+$/, '');
+    this.internalToken = options.internalToken;
+    this.userId = options.userId;
+    this.getHeaders = options.getHeaders;
+    this.timeoutMs = options.timeoutMs ?? 15_000;
+    this.fetchImpl = options.fetch ?? globalThis.fetch;
+
+    this.health = {
+      healthz: () => this.request<HealthStatusDTO>('GET', '/healthz', { skipAuth: true }),
+      readyz: () => this.request<HealthStatusDTO>('GET', '/readyz', { skipAuth: true }),
+      health: () => this.request<HealthDetailsDTO>('GET', '/health', { skipAuth: true }),
+    };
+
+    this.testCases = {
+      list: (params) =>
+        this.request<TestCasesPageDTO>('GET', '/test-cases', {
+          query: params
+            ? {
+                tags: params.tags?.length ? params.tags.join(',') : undefined,
+                search: params.search,
+                evalType: params.evalType,
+                enabledOnly: params.enabledOnly ? 'true' : undefined,
+                limit: params.limit !== undefined ? String(params.limit) : undefined,
+                cursor: params.cursor,
+              }
+            : undefined,
+        }),
+      get: (id) => this.request<TestCaseDTO>('GET', `/test-cases/${encodeURIComponent(id)}`),
+      create: (dto) => this.request<TestCaseDTO>('POST', '/test-cases', { body: dto }),
+      update: (id, dto) =>
+        this.request<TestCaseDTO>('PATCH', `/test-cases/${encodeURIComponent(id)}`, { body: dto }),
+      clone: (id, name) =>
+        this.request<TestCaseDTO>('POST', `/test-cases/${encodeURIComponent(id)}/clone`, { body: { name } }),
+      delete: (id) => this.request<void>('DELETE', `/test-cases/${encodeURIComponent(id)}`),
+      run: (id, opts) =>
+        this.request<TriggerRunResponseDTO>('POST', `/test-cases/${encodeURIComponent(id)}/run`, {
+          userId: opts?.userId,
+        }),
+      listRuns: (id, params) =>
+        this.request<RunsPageDTO>('GET', `/test-cases/${encodeURIComponent(id)}/runs`, {
+          query: params
+            ? {
+                limit: params.limit !== undefined ? String(params.limit) : undefined,
+                cursor: params.cursor,
+              }
+            : undefined,
+        }),
+      getLatestRun: (id) =>
+        this.request<RunDTO | null>('GET', `/test-cases/${encodeURIComponent(id)}/runs/latest`),
+    };
+
+    this.runs = {
+      get: (id) => this.request<RunDTO>('GET', `/runs/${encodeURIComponent(id)}`),
+      getLatestBatch: (testCaseIds) =>
+        testCaseIds.length === 0
+          ? Promise.resolve([])
+          : this.request<RunDTO[]>('GET', '/runs/latest', {
+              query: { testCaseIds: testCaseIds.join(',') },
+            }),
+      listCells: (runId, params) =>
+        this.request<RunCellsPageDTO>('GET', `/runs/${encodeURIComponent(runId)}/cells`, {
+          query: params
+            ? {
+                status: params.status,
+                provider: params.provider,
+                modelId: params.modelId,
+              }
+            : undefined,
+        }),
+      getCell: (runId, cellId) =>
+        this.request<RunCellDTO>(
+          'GET',
+          `/runs/${encodeURIComponent(runId)}/cells/${encodeURIComponent(cellId)}`,
+        ),
+      addCell: (runId, dto) =>
+        this.request<RunCellDTO>('POST', `/runs/${encodeURIComponent(runId)}/cells`, { body: dto }),
+      rerunCell: (runId, cellId) =>
+        this.request<RunCellDTO>(
+          'POST',
+          `/runs/${encodeURIComponent(runId)}/cells/${encodeURIComponent(cellId)}/rerun`,
+        ),
+      streamEvents: (runId, opts) => this.streamRunEvents(runId, opts),
+      waitForCompletion: (runId, opts) => this.waitForRunCompletion(runId, opts),
+    };
+
+    this.catalog = {
+      getModels: () => this.request<CatalogResponseDTO>('GET', '/catalog/models'),
+      refreshOllama: () => this.request<void>('POST', '/catalog/ollama/refresh'),
+    };
+
+    this.settings = {
+      get: () => this.request<EvalSettingsDTO>('GET', '/settings'),
+      update: (patch) => this.request<EvalSettingsDTO>('PATCH', '/settings', { body: patch }),
+    };
+  }
+
+  private async buildHeaders(opts: {
+    skipAuth?: boolean;
+    hasBody?: boolean;
+    userId?: string;
+    accept?: string;
+  }): Promise<Record<string, string>> {
+    const headers: Record<string, string> = {};
+    if (opts.accept) headers['Accept'] = opts.accept;
+    if (opts.hasBody) headers['Content-Type'] = 'application/json';
+    if (!opts.skipAuth) {
+      if (this.internalToken) {
+        headers['Authorization'] = `Bearer ${this.internalToken}`;
+      }
+      if (this.getHeaders) {
+        const dynamic = await this.getHeaders();
+        Object.assign(headers, dynamic);
+      }
+    }
+    const uid = opts.userId ?? this.userId;
+    if (uid) headers['X-Kf-User-Id'] = uid;
+    return headers;
+  }
+
+  private buildUrl(path: string, query?: Record<string, string | undefined>): string {
+    const url = new URL(`${this.baseUrl}${path}`);
+    if (query) {
+      for (const [k, v] of Object.entries(query)) {
+        if (v !== undefined) url.searchParams.set(k, v);
+      }
+    }
+    return url.toString();
+  }
+
+  private async request<T>(
+    method: string,
+    path: string,
+    opts: {
+      query?: Record<string, string | undefined>;
+      body?: unknown;
+      skipAuth?: boolean;
+      userId?: string;
+    } = {},
+  ): Promise<T> {
+    const hasBody = opts.body !== undefined;
+    const headers = await this.buildHeaders({
+      skipAuth: opts.skipAuth,
+      hasBody,
+      userId: opts.userId,
+      accept: 'application/json',
+    });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+
+    let res: Response;
+    try {
+      res = await this.fetchImpl(this.buildUrl(path, opts.query), {
+        method,
+        headers,
+        body: hasBody ? JSON.stringify(opts.body) : undefined,
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+
+    if (!res.ok) {
+      const errBody = await readResponseBody(res);
+      throw toApiError(res.status, errBody, `eval-svc returned HTTP ${res.status}`);
+    }
+
+    if (res.status === 204) {
+      return undefined as T;
+    }
+
+    const text = await res.text();
+    if (text === '') {
+      return undefined as T;
+    }
+    return JSON.parse(text) as T;
+  }
+
+  private async *streamRunEvents(
+    runId: string,
+    opts?: { signal?: AbortSignal },
+  ): AsyncGenerator<EvalSseEvent> {
+    const headers = await this.buildHeaders({ accept: 'text/event-stream' });
+    const res = await this.fetchImpl(this.buildUrl(`/runs/${encodeURIComponent(runId)}/events`), {
+      method: 'GET',
+      headers,
+      signal: opts?.signal,
+    });
+    if (!res.ok) {
+      const errBody = await readResponseBody(res);
+      throw toApiError(res.status, errBody, `eval-svc SSE returned HTTP ${res.status}`);
+    }
+    if (!res.body) {
+      throw new EvalSvcApiError({
+        status: res.status,
+        message: 'SSE response did not include a readable body',
+      });
+    }
+    yield* parseSseStream(res.body);
+  }
+
+  private async waitForRunCompletion(
+    runId: string,
+    opts?: { signal?: AbortSignal; timeoutMs?: number },
+  ): Promise<WaitForCompletionResult> {
+    const controller = new AbortController();
+    const onExternalAbort = () => controller.abort(opts?.signal?.reason);
+    if (opts?.signal) {
+      if (opts.signal.aborted) {
+        controller.abort(opts.signal.reason);
+      } else {
+        opts.signal.addEventListener('abort', onExternalAbort, { once: true });
+      }
+    }
+    const timer =
+      opts?.timeoutMs !== undefined
+        ? setTimeout(() => controller.abort(new Error(`Timed out waiting for run ${runId}`)), opts.timeoutMs)
+        : undefined;
+
+    try {
+      for await (const event of this.streamRunEvents(runId, { signal: controller.signal })) {
+        if (event.type === 'run.completed') {
+          break;
+        }
+      }
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+      opts?.signal?.removeEventListener('abort', onExternalAbort);
+    }
+
+    const [run, cellsPage] = await Promise.all([this.runs.get(runId), this.runs.listCells(runId)]);
+    return { run, cells: cellsPage.items };
+  }
+}
+
+async function readResponseBody(res: Response): Promise<unknown> {
+  const text = await res.text().catch(() => '');
+  if (!text) return undefined;
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return { message: text };
+  }
+}
+
+export function createEvalSvcClient(options: EvalSvcClientOptions): EvalSvcClient {
+  return new EvalSvcClient(options);
+}

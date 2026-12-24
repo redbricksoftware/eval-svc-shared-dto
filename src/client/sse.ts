@@ -1,0 +1,67 @@
+import type { EvalSseEvent } from '../types/dtos.js';
+
+/**
+ * Parses a standard Server-Sent Events byte stream into typed `EvalSseEvent`
+ * objects. Ignores comment heartbeat lines (`: ping`).
+ */
+export async function* parseSseStream(body: ReadableStream<Uint8Array>): AsyncGenerator<EvalSseEvent> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+
+      let boundary = findEventBoundary(buffer);
+      while (boundary !== null) {
+        const block = buffer.slice(0, boundary.index);
+        buffer = buffer.slice(boundary.index + boundary.length);
+        const event = parseSseBlock(block);
+        if (event !== null) yield event;
+        boundary = findEventBoundary(buffer);
+      }
+    }
+
+    buffer += decoder.decode();
+    if (buffer.trim() !== '') {
+      const event = parseSseBlock(buffer);
+      if (event !== null) yield event;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+function findEventBoundary(buf: string): { index: number; length: number } | null {
+  const lf = buf.indexOf('\n\n');
+  const crlf = buf.indexOf('\r\n\r\n');
+  if (lf === -1 && crlf === -1) return null;
+  if (lf === -1) return { index: crlf, length: 4 };
+  if (crlf === -1) return { index: lf, length: 2 };
+  return crlf < lf ? { index: crlf, length: 4 } : { index: lf, length: 2 };
+}
+
+function parseSseBlock(block: string): EvalSseEvent | null {
+  const dataLines: string[] = [];
+  for (const rawLine of block.split(/\r?\n/)) {
+    if (rawLine === '' || rawLine.startsWith(':')) continue;
+    if (rawLine.startsWith('data:')) {
+      const val = rawLine.slice(5);
+      dataLines.push(val.startsWith(' ') ? val.slice(1) : val);
+    }
+  }
+  if (dataLines.length === 0) return null;
+  const payload = dataLines.join('\n');
+  try {
+    const parsed: unknown = JSON.parse(payload);
+    if (parsed && typeof parsed === 'object' && 'type' in parsed) {
+      return parsed as EvalSseEvent;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}

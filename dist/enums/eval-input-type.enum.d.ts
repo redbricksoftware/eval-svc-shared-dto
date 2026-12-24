@@ -1,9 +1,0 @@
-/**
- * Discriminator for EvalTestCase.inputs payload shape.
- * JSON  → inputs is an arbitrary JSON object the LLM should map.
- * TEXT  → inputs is { text: string }, an unstructured prompt string.
- */
-export declare enum EvalInputTypeENUM {
-    JSON = "JSON",
-    TEXT = "TEXT"
-}

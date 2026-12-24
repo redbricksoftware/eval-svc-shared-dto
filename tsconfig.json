@@ -5,12 +5,9 @@
     "moduleResolution": "nodenext",
     "resolvePackageJsonExports": true,
     "strict": true,
-    "strictPropertyInitialization": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
     "declaration": true,
-    "experimentalDecorators": true,
-    "emitDecoratorMetadata": true,
     "outDir": "dist",
     "rootDir": "src",
     "types": ["node"]
