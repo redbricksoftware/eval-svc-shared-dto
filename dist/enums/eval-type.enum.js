@@ -1,0 +1,10 @@
+export var EvalTypeENUM;
+(function (EvalTypeENUM) {
+    EvalTypeENUM["JSON_EXACT"] = "JSON_EXACT";
+    EvalTypeENUM["JSON_SCHEMA_ONLY"] = "JSON_SCHEMA_ONLY";
+    EvalTypeENUM["JSON_REQUIRED_EXACT"] = "JSON_REQUIRED_EXACT";
+    EvalTypeENUM["JSON_REQUIRED_CLOSE"] = "JSON_REQUIRED_CLOSE";
+    EvalTypeENUM["JSON_EXACT_SHAPE_CLOSE"] = "JSON_EXACT_SHAPE_CLOSE";
+    EvalTypeENUM["RUBRIC"] = "RUBRIC";
+    EvalTypeENUM["TEXT_CLOSE"] = "TEXT_CLOSE";
+})(EvalTypeENUM || (EvalTypeENUM = {}));

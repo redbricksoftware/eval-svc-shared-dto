@@ -1,0 +1,19 @@
+# Dependencies
+node_modules/
+
+# Build output
+# (dist/ is intentionally committed — consumers install via GitHub URL and
+#  resolve `main: dist/index.js` directly from the repo.)
+
+# Test / coverage
+coverage/
+.nyc_output/
+
+# Env
+.env
+.env.local
+*.env.local
+
+# OS / editor
+.DS_Store
+*.log
