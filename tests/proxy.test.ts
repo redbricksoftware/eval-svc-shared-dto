@@ -28,6 +28,9 @@ describe('validateAndStripProxyPath', () => {
     '/admin/eval-svc/%69nternal/mcp/session',
     '/admin/eval-svc/%2Finternal/mcp/session',
     '/admin/eval-svc/runs/../internal/mcp/session',
+    '/admin/eval-svc/INTERNAL/mcp/1',
+    '/admin/eval-svc/%49nternal/mcp/1',
+    '/admin/eval-svc/Internal',
   ])('blocks internal path bypass attempt: %s', (path) => {
     expect(validateAndStripProxyPath(path, '/admin/eval-svc')).toEqual({
       ok: false,

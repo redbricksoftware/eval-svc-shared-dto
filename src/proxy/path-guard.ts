@@ -71,7 +71,8 @@ export function validateAndStripProxyPath(rawPathname: string, stripPrefix?: str
   }
 
   const normalized = normalizePosixPath(decoded);
-  if (normalized === '/internal' || normalized.startsWith('/internal/')) {
+  const lower = normalized.toLowerCase();
+  if (lower === '/internal' || lower.startsWith('/internal/')) {
     return { ok: false, status: 403, message: 'internal paths are not proxied' };
   }
 

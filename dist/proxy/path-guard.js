@@ -65,7 +65,8 @@ export function validateAndStripProxyPath(rawPathname, stripPrefix) {
         return { ok: false, status: 400, message: 'forbidden character or nested encoding in path' };
     }
     const normalized = normalizePosixPath(decoded);
-    if (normalized === '/internal' || normalized.startsWith('/internal/')) {
+    const lower = normalized.toLowerCase();
+    if (lower === '/internal' || lower.startsWith('/internal/')) {
         return { ok: false, status: 403, message: 'internal paths are not proxied' };
     }
     return { ok: true, path: normalized, isSse: SSE_PATH_PATTERN.test(normalized) };
