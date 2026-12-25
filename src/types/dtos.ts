@@ -1,4 +1,12 @@
-import { EvalProviderENUM, EvalRunCellStatusENUM, EvalRunKindENUM, EvalRunStatusENUM, EvalTypeENUM } from './enums.js';
+import {
+  EvalOutputEnforcementENUM,
+  EvalOutputFormatENUM,
+  EvalProviderENUM,
+  EvalRunCellStatusENUM,
+  EvalRunKindENUM,
+  EvalRunStatusENUM,
+  EvalTypeENUM,
+} from './enums.js';
 
 export interface PageResult<T> {
   items: T[];
@@ -18,6 +26,10 @@ export interface TestCaseDTO {
   userPrompt: string;
   inputData: string;
   evalType: EvalTypeENUM;
+  outputFormat?: EvalOutputFormatENUM | null;
+  outputSchema?: Record<string, unknown> | null;
+  outputSample?: string | null;
+  outputEnforcement?: EvalOutputEnforcementENUM;
   expectedJson: unknown | null;
   expectedText: string | null;
   evalPrompt: string | null;
@@ -38,6 +50,10 @@ export interface CreateTestCaseDTO {
   userPrompt: string;
   inputData: string;
   evalType: EvalTypeENUM;
+  outputFormat?: EvalOutputFormatENUM | null;
+  outputSchema?: Record<string, unknown> | null;
+  outputSample?: string | null;
+  outputEnforcement?: EvalOutputEnforcementENUM;
   expectedJson?: unknown;
   expectedText?: string;
   evalPrompt?: string;
@@ -54,6 +70,10 @@ export interface UpdateTestCaseDTO {
   userPrompt?: string;
   inputData?: string;
   evalType?: EvalTypeENUM;
+  outputFormat?: EvalOutputFormatENUM | null;
+  outputSchema?: Record<string, unknown> | null;
+  outputSample?: string | null;
+  outputEnforcement?: EvalOutputEnforcementENUM;
   expectedJson?: unknown;
   expectedText?: string;
   evalPrompt?: string;
@@ -228,6 +248,22 @@ export interface CatalogProviderDTO {
 
 export interface CatalogResponseDTO {
   providers: CatalogProviderDTO[];
+}
+
+export interface TestProviderKeyDTO {
+  provider: EvalProviderENUM;
+  /** Optional unsaved key to test before saving; when omitted, tests the stored key. */
+  apiKey?: string;
+  /** Optional unsaved Ollama baseUrl to test before saving; when omitted, tests the stored URL. */
+  ollamaBaseUrl?: string;
+}
+
+export interface TestProviderKeyResultDTO {
+  provider: EvalProviderENUM;
+  ok: boolean;
+  latencyMs: number;
+  /** Safe, human-readable status or sanitized failure message (never echoes API keys). */
+  message: string;
 }
 
 export interface RunSnapshotSseEvent {

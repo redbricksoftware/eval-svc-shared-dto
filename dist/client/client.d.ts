@@ -1,4 +1,4 @@
-import type { CatalogResponseDTO, CreateCellOnRunDTO, CreateTestCaseDTO, EvalSettingsDTO, EvalSseEvent, HealthDetailsDTO, HealthStatusDTO, ListRunCellsParams, ListRunsParams, ListTestCasesParams, RunCellDTO, RunCellsPageDTO, RunDTO, RunsPageDTO, TestCaseDTO, TestCasesPageDTO, TriggerRunResponseDTO, UpdateEvalSettingsDTO, UpdateTestCaseDTO } from '../types/dtos.js';
+import type { CatalogResponseDTO, CreateCellOnRunDTO, CreateTestCaseDTO, EvalSettingsDTO, EvalSseEvent, HealthDetailsDTO, HealthStatusDTO, ListRunCellsParams, ListRunsParams, ListTestCasesParams, RunCellDTO, RunCellsPageDTO, RunDTO, RunsPageDTO, TestCaseDTO, TestCasesPageDTO, TestProviderKeyDTO, TestProviderKeyResultDTO, TriggerRunResponseDTO, UpdateEvalSettingsDTO, UpdateTestCaseDTO } from '../types/dtos.js';
 export interface EvalSvcClientOptions {
     /** Base URL of eval-svc (server-side) or your authenticated proxy. */
     baseUrl: string;
@@ -64,6 +64,7 @@ export declare class EvalSvcClient {
     readonly settings: {
         get: () => Promise<EvalSettingsDTO>;
         update: (patch: UpdateEvalSettingsDTO) => Promise<EvalSettingsDTO>;
+        testProvider: (dto: TestProviderKeyDTO) => Promise<TestProviderKeyResultDTO>;
     };
     constructor(options: EvalSvcClientOptions);
     private buildHeaders;

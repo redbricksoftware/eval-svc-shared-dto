@@ -42,3 +42,15 @@ export var EvalErrorCodeENUM;
 (function (EvalErrorCodeENUM) {
     EvalErrorCodeENUM["JUDGE_UNAVAILABLE"] = "JUDGE_UNAVAILABLE";
 })(EvalErrorCodeENUM || (EvalErrorCodeENUM = {}));
+export var EvalOutputFormatENUM;
+(function (EvalOutputFormatENUM) {
+    EvalOutputFormatENUM["JSON"] = "JSON";
+    EvalOutputFormatENUM["XML"] = "XML";
+    EvalOutputFormatENUM["TEXT"] = "TEXT";
+})(EvalOutputFormatENUM || (EvalOutputFormatENUM = {}));
+export var EvalOutputEnforcementENUM;
+(function (EvalOutputEnforcementENUM) {
+    EvalOutputEnforcementENUM["NONE"] = "NONE";
+    EvalOutputEnforcementENUM["NATIVE"] = "NATIVE";
+    EvalOutputEnforcementENUM["PROMPT"] = "PROMPT";
+})(EvalOutputEnforcementENUM || (EvalOutputEnforcementENUM = {}));

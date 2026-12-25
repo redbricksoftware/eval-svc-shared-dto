@@ -93,6 +93,7 @@ export class EvalSvcClient {
         this.settings = {
             get: () => this.request('GET', '/settings'),
             update: (patch) => this.request('PATCH', '/settings', { body: patch }),
+            testProvider: (dto) => this.request('POST', '/settings/test-provider', { body: dto }),
         };
     }
     async buildHeaders(opts) {

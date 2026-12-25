@@ -41,3 +41,15 @@ export enum EvalRunCellStatusENUM {
 export enum EvalErrorCodeENUM {
   JUDGE_UNAVAILABLE = 'JUDGE_UNAVAILABLE',
 }
+
+export enum EvalOutputFormatENUM {
+  JSON = 'JSON',
+  XML = 'XML',
+  TEXT = 'TEXT',
+}
+
+export enum EvalOutputEnforcementENUM {
+  NONE = 'NONE',
+  NATIVE = 'NATIVE',
+  PROMPT = 'PROMPT',
+}

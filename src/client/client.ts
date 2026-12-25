@@ -15,6 +15,8 @@ import type {
   RunsPageDTO,
   TestCaseDTO,
   TestCasesPageDTO,
+  TestProviderKeyDTO,
+  TestProviderKeyResultDTO,
   TriggerRunResponseDTO,
   UpdateEvalSettingsDTO,
   UpdateTestCaseDTO,
@@ -97,6 +99,7 @@ export class EvalSvcClient {
   readonly settings: {
     get: () => Promise<EvalSettingsDTO>;
     update: (patch: UpdateEvalSettingsDTO) => Promise<EvalSettingsDTO>;
+    testProvider: (dto: TestProviderKeyDTO) => Promise<TestProviderKeyResultDTO>;
   };
 
   constructor(options: EvalSvcClientOptions) {
@@ -196,6 +199,8 @@ export class EvalSvcClient {
     this.settings = {
       get: () => this.request<EvalSettingsDTO>('GET', '/settings'),
       update: (patch) => this.request<EvalSettingsDTO>('PATCH', '/settings', { body: patch }),
+      testProvider: (dto) =>
+        this.request<TestProviderKeyResultDTO>('POST', '/settings/test-provider', { body: dto }),
     };
   }
 

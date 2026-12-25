@@ -314,4 +314,27 @@ describe('EvalSvcClient', () => {
     expect(await client.health.readyz()).toEqual({ status: 'ok' });
     expect(await client.testCases.getLatestRun('tc-1')).toBeNull();
   });
+
+  it('posts to /settings/test-provider and returns validation result', async () => {
+    const expected = {
+      provider: EvalProviderENUM.ANTHROPIC,
+      ok: true,
+      latencyMs: 42,
+      message: 'API key is valid',
+    };
+    const fetchMock = jest.fn<typeof fetch>().mockImplementation(async (input, init) => {
+      expect(String(input)).toBe('http://eval-svc:3002/settings/test-provider');
+      expect(init?.method).toBe('POST');
+      expect(JSON.parse(String(init?.body))).toEqual({ provider: EvalProviderENUM.ANTHROPIC });
+      return new Response(JSON.stringify(expected), { status: 200 });
+    });
+
+    const client = createEvalSvcClient({
+      baseUrl: 'http://eval-svc:3002',
+      internalToken: 'tok',
+      fetch: fetchMock,
+    });
+
+    await expect(client.settings.testProvider({ provider: EvalProviderENUM.ANTHROPIC })).resolves.toEqual(expected);
+  });
 });
