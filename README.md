@@ -1,6 +1,31 @@
-# @redbricksoftware/eval-svc-sdk
+<h1 align="center">@redbricksoftware/eval-svc-sdk</h1>
 
-Zero-dependency TypeScript SDK, wire types/enums, and drop-in server reverse-proxy helpers for [`@redbricksoftware/eval-svc`](https://github.com/redbricksoftware/eval-svc).
+<p align="center">
+  Zero-dependency TypeScript SDK, pure wire types/enums, and drop-in server reverse-proxy helpers for <a href="https://github.com/redbricksoftware/eval-svc"><code>@redbricksoftware/eval-svc</code></a>.
+</p>
+
+<p align="center">
+  <a href="https://github.com/redbricksoftware/eval-svc-sdk/blob/main/package.json"><img src="https://img.shields.io/github/package-json/v/redbricksoftware/eval-svc-sdk?color=0ea5e9&label=version" alt="Version" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/redbricksoftware/eval-svc-sdk?color=22c55e" alt="License" /></a>
+  <a href="https://github.com/redbricksoftware/eval-svc-sdk/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/redbricksoftware/eval-svc-sdk/ci.yml?branch=main&label=build" alt="Build Status" /></a>
+  <img src="https://img.shields.io/badge/dependencies-0-10b981" alt="Zero Dependencies" />
+  <a href="https://github.com/sponsors/redbricksoftware"><img src="https://img.shields.io/badge/Sponsor-GitHub%20Sponsors-ea4aaa?logo=githubsponsors&logoColor=white" alt="Sponsor RedBrick Software" /></a>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/TypeScript-6-3178C6?logo=typescript&logoColor=white" alt="TypeScript 6" />
+  <img src="https://img.shields.io/badge/runtime-Node%2020%2B%20%7C%20Edge%20%7C%20Browser-64748b" alt="Runtime: Node 20+, Edge, Browser" />
+  <img src="https://img.shields.io/badge/module-Native%20ESM-6366f1" alt="Native ESM" />
+  <img src="https://img.shields.io/badge/subpaths-client%20%7C%20types%20%7C%20proxy-0d9488" alt="Subpaths: client, types, proxy" />
+</p>
+
+<p align="center">
+  <a href="#exports">Exports</a> ·
+  <a href="#client-usage">Client Usage</a> ·
+  <a href="#reverse-proxy-helpers">Reverse Proxy</a> ·
+  <a href="#development">Development</a> ·
+  <a href="#license">License</a>
+</p>
 
 - **Zero runtime dependencies** and **zero framework peer dependencies** (no NestJS, TypeORM, or `class-validator`).
 - **Native ESM** (`"type": "module"`, works in Node 20+, Bun, Deno, Edge, and modern browsers).
@@ -102,4 +127,4 @@ npm run check:dist     # rebuild dist/ and fail if git diff detects drift
 
 ## License
 
-MIT
+[MIT](./LICENSE)
