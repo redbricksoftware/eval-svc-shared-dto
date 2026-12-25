@@ -19,6 +19,13 @@ export interface TestCaseDTO {
     outputSchema?: Record<string, unknown> | null;
     outputSample?: string | null;
     outputEnforcement?: EvalOutputEnforcementENUM;
+    judgeModelProvider?: EvalProviderENUM | null;
+    judgeModelId?: string | null;
+    scheduleEnabled?: boolean;
+    scheduleCron?: string | null;
+    nextScheduledRunAt?: string | null;
+    webhookEnabled?: boolean;
+    hasWebhookToken?: boolean;
     expectedJson: unknown | null;
     expectedText: string | null;
     evalPrompt: string | null;
@@ -42,6 +49,11 @@ export interface CreateTestCaseDTO {
     outputSchema?: Record<string, unknown> | null;
     outputSample?: string | null;
     outputEnforcement?: EvalOutputEnforcementENUM;
+    judgeModelProvider?: EvalProviderENUM | null;
+    judgeModelId?: string | null;
+    scheduleEnabled?: boolean;
+    scheduleCron?: string | null;
+    webhookEnabled?: boolean;
     expectedJson?: unknown;
     expectedText?: string;
     evalPrompt?: string;
@@ -61,6 +73,11 @@ export interface UpdateTestCaseDTO {
     outputSchema?: Record<string, unknown> | null;
     outputSample?: string | null;
     outputEnforcement?: EvalOutputEnforcementENUM;
+    judgeModelProvider?: EvalProviderENUM | null;
+    judgeModelId?: string | null;
+    scheduleEnabled?: boolean;
+    scheduleCron?: string | null;
+    webhookEnabled?: boolean;
     expectedJson?: unknown;
     expectedText?: string;
     evalPrompt?: string;
@@ -71,6 +88,18 @@ export interface UpdateTestCaseDTO {
 }
 export interface CloneTestCaseDTO {
     name: string;
+}
+export interface RotateWebhookTokenResponseDTO {
+    token: string;
+    webhookPath: string;
+}
+export interface TriggerWebhookDTO {
+    triggeredBy?: string;
+}
+export interface TriggerWebhookResponseDTO {
+    runId: string;
+    testCaseId: string;
+    kind: EvalRunKindENUM;
 }
 export interface ListTestCasesParams {
     tags?: string[];

@@ -20,6 +20,7 @@ export var EvalRunKindENUM;
     EvalRunKindENUM["SCHEDULED"] = "SCHEDULED";
     EvalRunKindENUM["MANUAL"] = "MANUAL";
     EvalRunKindENUM["DRY_RUN"] = "DRY_RUN";
+    EvalRunKindENUM["WEBHOOK"] = "WEBHOOK";
 })(EvalRunKindENUM || (EvalRunKindENUM = {}));
 export var EvalRunStatusENUM;
 (function (EvalRunStatusENUM) {

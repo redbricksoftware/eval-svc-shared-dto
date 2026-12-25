@@ -337,4 +337,32 @@ describe('EvalSvcClient', () => {
 
     await expect(client.settings.testProvider({ provider: EvalProviderENUM.ANTHROPIC })).resolves.toEqual(expected);
   });
+
+  it('rotates and revokes webhook tokens for a test case', async () => {
+    const fetchMock = jest.fn<typeof fetch>().mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/test-cases/tc-1/webhook-token/rotate') && init?.method === 'POST') {
+        return new Response(
+          JSON.stringify({ token: 'eval_wh_abc', webhookPath: '/webhooks/test-cases/tc-1/trigger' }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith('/test-cases/tc-1/webhook-token') && init?.method === 'DELETE') {
+        return new Response(null, { status: 204 });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    const client = createEvalSvcClient({
+      baseUrl: 'http://eval-svc:3002',
+      internalToken: 'tok',
+      fetch: fetchMock,
+    });
+
+    await expect(client.testCases.rotateWebhookToken('tc-1')).resolves.toEqual({
+      token: 'eval_wh_abc',
+      webhookPath: '/webhooks/test-cases/tc-1/trigger',
+    });
+    await expect(client.testCases.revokeWebhookToken('tc-1')).resolves.toBeUndefined();
+  });
 });

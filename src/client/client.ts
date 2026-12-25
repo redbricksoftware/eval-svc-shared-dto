@@ -9,6 +9,7 @@ import type {
   ListRunCellsParams,
   ListRunsParams,
   ListTestCasesParams,
+  RotateWebhookTokenResponseDTO,
   RunCellDTO,
   RunCellsPageDTO,
   RunDTO,
@@ -72,6 +73,8 @@ export class EvalSvcClient {
     update: (id: string, dto: UpdateTestCaseDTO) => Promise<TestCaseDTO>;
     clone: (id: string, name: string) => Promise<TestCaseDTO>;
     delete: (id: string) => Promise<void>;
+    rotateWebhookToken: (id: string) => Promise<RotateWebhookTokenResponseDTO>;
+    revokeWebhookToken: (id: string) => Promise<void>;
     run: (id: string, opts?: { userId?: string }) => Promise<TriggerRunResponseDTO>;
     listRuns: (id: string, params?: ListRunsParams) => Promise<RunsPageDTO>;
     getLatestRun: (id: string) => Promise<RunDTO | null>;
@@ -140,6 +143,13 @@ export class EvalSvcClient {
       clone: (id, name) =>
         this.request<TestCaseDTO>('POST', `/test-cases/${encodeURIComponent(id)}/clone`, { body: { name } }),
       delete: (id) => this.request<void>('DELETE', `/test-cases/${encodeURIComponent(id)}`),
+      rotateWebhookToken: (id) =>
+        this.request<RotateWebhookTokenResponseDTO>(
+          'POST',
+          `/test-cases/${encodeURIComponent(id)}/webhook-token/rotate`,
+        ),
+      revokeWebhookToken: (id) =>
+        this.request<void>('DELETE', `/test-cases/${encodeURIComponent(id)}/webhook-token`),
       run: (id, opts) =>
         this.request<TriggerRunResponseDTO>('POST', `/test-cases/${encodeURIComponent(id)}/run`, {
           userId: opts?.userId,

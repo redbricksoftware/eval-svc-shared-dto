@@ -16,7 +16,8 @@ export declare enum EvalTypeENUM {
 export declare enum EvalRunKindENUM {
     SCHEDULED = "SCHEDULED",
     MANUAL = "MANUAL",
-    DRY_RUN = "DRY_RUN"
+    DRY_RUN = "DRY_RUN",
+    WEBHOOK = "WEBHOOK"
 }
 export declare enum EvalRunStatusENUM {
     PENDING = "PENDING",

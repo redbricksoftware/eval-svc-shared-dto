@@ -51,6 +51,8 @@ export class EvalSvcClient {
             update: (id, dto) => this.request('PATCH', `/test-cases/${encodeURIComponent(id)}`, { body: dto }),
             clone: (id, name) => this.request('POST', `/test-cases/${encodeURIComponent(id)}/clone`, { body: { name } }),
             delete: (id) => this.request('DELETE', `/test-cases/${encodeURIComponent(id)}`),
+            rotateWebhookToken: (id) => this.request('POST', `/test-cases/${encodeURIComponent(id)}/webhook-token/rotate`),
+            revokeWebhookToken: (id) => this.request('DELETE', `/test-cases/${encodeURIComponent(id)}/webhook-token`),
             run: (id, opts) => this.request('POST', `/test-cases/${encodeURIComponent(id)}/run`, {
                 userId: opts?.userId,
             }),

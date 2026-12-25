@@ -19,6 +19,7 @@ export enum EvalRunKindENUM {
   SCHEDULED = 'SCHEDULED',
   MANUAL = 'MANUAL',
   DRY_RUN = 'DRY_RUN',
+  WEBHOOK = 'WEBHOOK',
 }
 
 export enum EvalRunStatusENUM {
