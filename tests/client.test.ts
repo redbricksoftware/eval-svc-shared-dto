@@ -196,6 +196,101 @@ describe('EvalSvcClient', () => {
     expect(result.cells[0].status).toBe(EvalRunCellStatusENUM.PASSED);
   });
 
+  it('waitForCompletion returns when SSE stream closes and run status is ABORTED', async () => {
+    const abortedRun: RunDTO = {
+      id: 'run-aborted',
+      testCaseId: 'tc-1',
+      testCaseSnapshot: {},
+      kind: EvalRunKindENUM.MANUAL,
+      triggeredByUserId: null,
+      status: EvalRunStatusENUM.ABORTED,
+      totalCells: 1,
+      completedCells: 0,
+      passedCells: 0,
+      failedCells: 0,
+      erroredCells: 0,
+      totalCostUsd: 0,
+      startedAt: '2026-01-01T00:00:00.000Z',
+      completedAt: '2026-01-01T00:00:01.000Z',
+      createdAt: '2026-01-01T00:00:00.000Z',
+    };
+
+    const fetchMock = jest.fn<typeof fetch>().mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/runs/run-aborted/events')) {
+        // Stream closes without emitting a `run.completed` event
+        return new Response(
+          sseStream([{ type: 'cell.status', cellId: 'c-1', status: EvalRunCellStatusENUM.RUNNING }]),
+          { status: 200, headers: { 'Content-Type': 'text/event-stream' } },
+        );
+      }
+      if (url.endsWith('/runs/run-aborted')) {
+        return new Response(JSON.stringify(abortedRun), { status: 200 });
+      }
+      if (url.endsWith('/runs/run-aborted/cells')) {
+        return new Response(JSON.stringify({ items: [], nextCursor: null }), { status: 200 });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    const client = createEvalSvcClient({
+      baseUrl: 'http://eval-svc:3002',
+      internalToken: 'tok',
+      fetch: fetchMock,
+    });
+
+    const result = await client.runs.waitForCompletion('run-aborted');
+    expect(result.run.status).toBe(EvalRunStatusENUM.ABORTED);
+    expect(result.cells).toEqual([]);
+  });
+
+  it('waitForCompletion throws when SSE stream closes while run is still RUNNING', async () => {
+    const runningRun: RunDTO = {
+      id: 'run-running',
+      testCaseId: 'tc-1',
+      testCaseSnapshot: {},
+      kind: EvalRunKindENUM.MANUAL,
+      triggeredByUserId: null,
+      status: EvalRunStatusENUM.RUNNING,
+      totalCells: 1,
+      completedCells: 0,
+      passedCells: 0,
+      failedCells: 0,
+      erroredCells: 0,
+      totalCostUsd: 0,
+      startedAt: '2026-01-01T00:00:00.000Z',
+      completedAt: null,
+      createdAt: '2026-01-01T00:00:00.000Z',
+    };
+
+    const fetchMock = jest.fn<typeof fetch>().mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/runs/run-running/events')) {
+        return new Response(sseStream([]), {
+          status: 200,
+          headers: { 'Content-Type': 'text/event-stream' },
+        });
+      }
+      if (url.endsWith('/runs/run-running')) {
+        return new Response(JSON.stringify(runningRun), { status: 200 });
+      }
+      if (url.endsWith('/runs/run-running/cells')) {
+        return new Response(JSON.stringify({ items: [], nextCursor: null }), { status: 200 });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    const client = createEvalSvcClient({
+      baseUrl: 'http://eval-svc:3002',
+      internalToken: 'tok',
+      fetch: fetchMock,
+    });
+
+    await expect(client.runs.waitForCompletion('run-running')).rejects.toThrow(
+      'SSE stream closed before run run-running reached a terminal status (last status: RUNNING)',
+    );
+  });
+
   it('skips auth header for public health probes and handles empty latest run', async () => {
     const fetchMock = jest.fn<typeof fetch>().mockImplementation(async (input, init) => {
       const url = String(input);

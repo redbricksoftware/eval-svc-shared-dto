@@ -19,8 +19,15 @@ import type {
   UpdateEvalSettingsDTO,
   UpdateTestCaseDTO,
 } from '../types/dtos.js';
+import { EvalRunStatusENUM } from '../types/enums.js';
 import { EvalSvcApiError, toApiError } from './errors.js';
 import { parseSseStream } from './sse.js';
+
+const TERMINAL_RUN_STATUSES: ReadonlySet<EvalRunStatusENUM> = new Set([
+  EvalRunStatusENUM.COMPLETED,
+  EvalRunStatusENUM.FAILED,
+  EvalRunStatusENUM.ABORTED,
+]);
 
 export interface EvalSvcClientOptions {
   /** Base URL of eval-svc (server-side) or your authenticated proxy. */
@@ -328,7 +335,7 @@ export class EvalSvcClient {
     }
 
     const [run, cellsPage] = await Promise.all([this.runs.get(runId), this.runs.listCells(runId)]);
-    if (!completed && !['COMPLETED', 'FAILED', 'CANCELLED'].includes(run.status)) {
+    if (!completed && !TERMINAL_RUN_STATUSES.has(run.status)) {
       throw new Error(`SSE stream closed before run ${runId} reached a terminal status (last status: ${run.status})`);
     }
     return { run, cells: cellsPage.items };

@@ -1,5 +1,11 @@
+import { EvalRunStatusENUM } from '../types/enums.js';
 import { EvalSvcApiError, toApiError } from './errors.js';
 import { parseSseStream } from './sse.js';
+const TERMINAL_RUN_STATUSES = new Set([
+    EvalRunStatusENUM.COMPLETED,
+    EvalRunStatusENUM.FAILED,
+    EvalRunStatusENUM.ABORTED,
+]);
 export class EvalSvcClient {
     baseUrl;
     internalToken;
@@ -202,7 +208,7 @@ export class EvalSvcClient {
             opts?.signal?.removeEventListener('abort', onExternalAbort);
         }
         const [run, cellsPage] = await Promise.all([this.runs.get(runId), this.runs.listCells(runId)]);
-        if (!completed && !['COMPLETED', 'FAILED', 'CANCELLED'].includes(run.status)) {
+        if (!completed && !TERMINAL_RUN_STATUSES.has(run.status)) {
             throw new Error(`SSE stream closed before run ${runId} reached a terminal status (last status: ${run.status})`);
         }
         return { run, cells: cellsPage.items };

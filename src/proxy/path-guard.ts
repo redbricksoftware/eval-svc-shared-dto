@@ -1,6 +1,19 @@
 const SSE_PATH_PATTERN = /\/runs\/[^/]+\/events$/;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const FORBIDDEN_DECODED_CHARS = /[%?#\\\x00-\x1f\x7f]/;
+const FORBIDDEN_DECODED_LITERAL_CHARS = /[%?#\\]/;
+
+function hasForbiddenDecodedChar(value: string): boolean {
+  if (FORBIDDEN_DECODED_LITERAL_CHARS.test(value)) {
+    return true;
+  }
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+}
 
 export type PathGuardResult =
   | { ok: true; path: string; isSse: boolean }
@@ -53,7 +66,7 @@ export function validateAndStripProxyPath(rawPathname: string, stripPrefix?: str
     return { ok: false, status: 400, message: 'malformed path encoding' };
   }
 
-  if (FORBIDDEN_DECODED_CHARS.test(decoded)) {
+  if (hasForbiddenDecodedChar(decoded)) {
     return { ok: false, status: 400, message: 'forbidden character or nested encoding in path' };
   }
 

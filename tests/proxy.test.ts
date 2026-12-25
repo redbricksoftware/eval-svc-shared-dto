@@ -49,7 +49,13 @@ describe('validateAndStripProxyPath', () => {
     '/admin/eval-svc/v1/%252e%252e/internal/x',
     '/admin/eval-svc/test-cases%3fadmin=true',
     '/admin/eval-svc/test-cases%23frag',
-  ])('rejects double-encoded or query/fragment smuggling path: %s', (path) => {
+    '/admin/eval-svc/test-cases%5cfoo',
+    '/admin/eval-svc/test-cases%00',
+    '/admin/eval-svc/test-cases%0a',
+    '/admin/eval-svc/test-cases%1f',
+    '/admin/eval-svc/test-cases%7f',
+    '/admin/eval-svc/test-cases\x00raw',
+  ])('rejects double-encoded, control-char, or query/fragment smuggling path: %s', (path) => {
     expect(validateAndStripProxyPath(path, '/admin/eval-svc')).toEqual({
       ok: false,
       status: 400,
