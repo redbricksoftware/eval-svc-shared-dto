@@ -43,6 +43,32 @@ describe('validateAndStripProxyPath', () => {
       message: 'malformed path encoding',
     });
   });
+
+  it.each([
+    '/admin/eval-svc/%2569nternal/mcp/session',
+    '/admin/eval-svc/v1/%252e%252e/internal/x',
+    '/admin/eval-svc/test-cases%3fadmin=true',
+    '/admin/eval-svc/test-cases%23frag',
+  ])('rejects double-encoded or query/fragment smuggling path: %s', (path) => {
+    expect(validateAndStripProxyPath(path, '/admin/eval-svc')).toEqual({
+      ok: false,
+      status: 400,
+      message: 'forbidden character or nested encoding in path',
+    });
+  });
+
+  it('enforces segment-boundary matching when stripping prefix', () => {
+    expect(validateAndStripProxyPath('/eval-other/test-cases', '/eval')).toEqual({
+      ok: true,
+      path: '/eval-other/test-cases',
+      isSse: false,
+    });
+    expect(validateAndStripProxyPath('/eval', '/eval')).toEqual({
+      ok: true,
+      path: '/',
+      isSse: false,
+    });
+  });
 });
 
 describe('createFetchProxyHandler', () => {

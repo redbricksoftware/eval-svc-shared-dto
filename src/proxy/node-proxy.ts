@@ -33,15 +33,37 @@ function writeJson(res: ServerResponse, status: number, payload: Record<string, 
   res.end(body);
 }
 
-async function readRawBody(req: NodeProxyRequest): Promise<string | undefined> {
+const DEFAULT_MAX_BODY_BYTES = 5 * 1024 * 1024;
+
+class BodyTooLargeError extends Error {
+  constructor(maxBytes: number) {
+    super(`request body exceeds maximum allowed size of ${maxBytes} bytes`);
+    this.name = 'BodyTooLargeError';
+  }
+}
+
+async function readRawBody(req: NodeProxyRequest, maxBodyBytes: number): Promise<string | undefined> {
   if (req.body !== undefined) {
-    if (typeof req.body === 'string') return req.body;
-    if (Buffer.isBuffer(req.body)) return req.body.toString('utf8');
-    return JSON.stringify(req.body);
+    const out =
+      typeof req.body === 'string'
+        ? req.body
+        : Buffer.isBuffer(req.body)
+          ? req.body.toString('utf8')
+          : JSON.stringify(req.body);
+    if (Buffer.byteLength(out, 'utf8') > maxBodyBytes) {
+      throw new BodyTooLargeError(maxBodyBytes);
+    }
+    return out;
   }
   const chunks: Buffer[] = [];
+  let total = 0;
   for await (const chunk of req) {
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array));
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array);
+    total += buf.length;
+    if (total > maxBodyBytes) {
+      throw new BodyTooLargeError(maxBodyBytes);
+    }
+    chunks.push(buf);
   }
   if (chunks.length === 0) return undefined;
   return Buffer.concat(chunks).toString('utf8');
@@ -59,6 +81,7 @@ export function createNodeProxyHandler(
   const baseUrl = options.baseUrl.replace(/\/+$/, '');
   const fetchImpl = options.fetch ?? globalThis.fetch;
   const timeoutMs = options.timeoutMs ?? 15_000;
+  const maxBodyBytes = options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
   const sseConnectTimeoutMs = options.sseConnectTimeoutMs ?? 10_000;
   const sseHeartbeatMs = options.sseHeartbeatMs ?? 25_000;
   const sseMaxDurationMs = options.sseMaxDurationMs ?? 1_800_000;
@@ -105,6 +128,7 @@ export function createNodeProxyHandler(
         upstream = await fetchImpl(targetUrl, {
           method,
           headers: upstreamHeaders,
+          redirect: 'manual',
           signal: upstreamCtrl.signal,
         });
       } catch {
@@ -190,7 +214,19 @@ export function createNodeProxyHandler(
     const timeoutCtrl = new AbortController();
     const timer = setTimeout(() => timeoutCtrl.abort('timeout'), timeoutMs);
     const hasBody = method === 'POST' || method === 'PUT' || method === 'PATCH';
-    const rawBody = hasBody ? await readRawBody(req) : undefined;
+    let rawBody: string | undefined;
+    if (hasBody) {
+      try {
+        rawBody = await readRawBody(req, maxBodyBytes);
+      } catch (err) {
+        clearTimeout(timer);
+        if (err instanceof BodyTooLargeError) {
+          writeJson(res, 413, { message: err.message });
+          return;
+        }
+        throw err;
+      }
+    }
     if (rawBody !== undefined && !upstreamHeaders.has('Content-Type')) {
       upstreamHeaders.set('Content-Type', 'application/json');
     }
@@ -201,6 +237,7 @@ export function createNodeProxyHandler(
         method,
         headers: upstreamHeaders,
         body: rawBody,
+        redirect: 'manual',
         signal: timeoutCtrl.signal,
       });
     } catch {

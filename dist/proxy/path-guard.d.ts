@@ -8,8 +8,9 @@ export type PathGuardResult = {
     message: string;
 };
 /**
- * Strips an optional mount prefix, decodes percent-encoding, normalizes dot
- * segments and repeated slashes, and blocks `/internal` and `/internal/*`.
+ * Strips an optional mount prefix (on a `/` segment boundary), decodes
+ * percent-encoding, rejects double-encoding / query / fragment / backslash /
+ * control-char smuggling, normalizes dot segments, and blocks `/internal`.
  */
 export declare function validateAndStripProxyPath(rawPathname: string, stripPrefix?: string): PathGuardResult;
 export declare function isSseRunEventsPath(path: string): boolean;
@@ -23,6 +24,8 @@ export interface EvalSvcProxyBaseOptions {
     stripPrefix?: string;
     /** Timeout (ms) for standard JSON requests (default 15_000). */
     timeoutMs?: number;
+    /** Maximum inbound request body size in bytes for Node proxy (default 5 MiB). */
+    maxBodyBytes?: number;
     /** Connect timeout (ms) for SSE streams (default 10_000). */
     sseConnectTimeoutMs?: number;
     /** Heartbeat comment interval (ms) for SSE streams (default 25_000). */

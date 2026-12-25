@@ -53,6 +53,7 @@ export function createFetchProxyHandler(options) {
                 upstream = await fetchImpl(targetUrl, {
                     method,
                     headers: upstreamHeaders,
+                    redirect: 'manual',
                     signal: upstreamCtrl.signal,
                 });
             }
@@ -170,6 +171,7 @@ export function createFetchProxyHandler(options) {
                 method,
                 headers: upstreamHeaders,
                 body,
+                redirect: 'manual',
                 signal: timeoutCtrl.signal,
             });
         }

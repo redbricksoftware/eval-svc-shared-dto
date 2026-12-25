@@ -1,5 +1,6 @@
 const SSE_PATH_PATTERN = /\/runs\/[^/]+\/events$/;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const FORBIDDEN_DECODED_CHARS = /[%?#\\\x00-\x1f\x7f]/;
 /**
  * Pure POSIX-style path normalization so this module runs identically in Node
  * and Edge runtimes (no `node:path` import required).
@@ -21,15 +22,21 @@ function normalizePosixPath(input) {
     return isAbs ? `/${joined}` : joined || '/';
 }
 /**
- * Strips an optional mount prefix, decodes percent-encoding, normalizes dot
- * segments and repeated slashes, and blocks `/internal` and `/internal/*`.
+ * Strips an optional mount prefix (on a `/` segment boundary), decodes
+ * percent-encoding, rejects double-encoding / query / fragment / backslash /
+ * control-char smuggling, normalizes dot segments, and blocks `/internal`.
  */
 export function validateAndStripProxyPath(rawPathname, stripPrefix) {
     let stripped = rawPathname;
     if (stripPrefix) {
         const normalizedPrefix = stripPrefix.replace(/\/+$/, '');
-        if (normalizedPrefix && stripped.startsWith(normalizedPrefix)) {
-            stripped = stripped.slice(normalizedPrefix.length);
+        if (normalizedPrefix) {
+            if (stripped === normalizedPrefix) {
+                stripped = '/';
+            }
+            else if (stripped.startsWith(`${normalizedPrefix}/`)) {
+                stripped = stripped.slice(normalizedPrefix.length);
+            }
         }
     }
     if (!stripped || !stripped.startsWith('/')) {
@@ -41,6 +48,9 @@ export function validateAndStripProxyPath(rawPathname, stripPrefix) {
     }
     catch {
         return { ok: false, status: 400, message: 'malformed path encoding' };
+    }
+    if (FORBIDDEN_DECODED_CHARS.test(decoded)) {
+        return { ok: false, status: 400, message: 'forbidden character or nested encoding in path' };
     }
     const normalized = normalizePosixPath(decoded);
     if (normalized === '/internal' || normalized.startsWith('/internal/')) {

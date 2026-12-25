@@ -71,6 +71,7 @@ export function createFetchProxyHandler(options: FetchProxyHandlerOptions): (req
         upstream = await fetchImpl(targetUrl, {
           method,
           headers: upstreamHeaders,
+          redirect: 'manual',
           signal: upstreamCtrl.signal,
         });
       } catch {
@@ -186,6 +187,7 @@ export function createFetchProxyHandler(options: FetchProxyHandlerOptions): (req
         method,
         headers: upstreamHeaders,
         body,
+        redirect: 'manual',
         signal: timeoutCtrl.signal,
       });
     } catch {

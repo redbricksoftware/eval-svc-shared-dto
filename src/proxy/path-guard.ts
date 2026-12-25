@@ -1,5 +1,6 @@
 const SSE_PATH_PATTERN = /\/runs\/[^/]+\/events$/;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const FORBIDDEN_DECODED_CHARS = /[%?#\\\x00-\x1f\x7f]/;
 
 export type PathGuardResult =
   | { ok: true; path: string; isSse: boolean }
@@ -25,15 +26,20 @@ function normalizePosixPath(input: string): string {
 }
 
 /**
- * Strips an optional mount prefix, decodes percent-encoding, normalizes dot
- * segments and repeated slashes, and blocks `/internal` and `/internal/*`.
+ * Strips an optional mount prefix (on a `/` segment boundary), decodes
+ * percent-encoding, rejects double-encoding / query / fragment / backslash /
+ * control-char smuggling, normalizes dot segments, and blocks `/internal`.
  */
 export function validateAndStripProxyPath(rawPathname: string, stripPrefix?: string): PathGuardResult {
   let stripped = rawPathname;
   if (stripPrefix) {
     const normalizedPrefix = stripPrefix.replace(/\/+$/, '');
-    if (normalizedPrefix && stripped.startsWith(normalizedPrefix)) {
-      stripped = stripped.slice(normalizedPrefix.length);
+    if (normalizedPrefix) {
+      if (stripped === normalizedPrefix) {
+        stripped = '/';
+      } else if (stripped.startsWith(`${normalizedPrefix}/`)) {
+        stripped = stripped.slice(normalizedPrefix.length);
+      }
     }
   }
   if (!stripped || !stripped.startsWith('/')) {
@@ -45,6 +51,10 @@ export function validateAndStripProxyPath(rawPathname: string, stripPrefix?: str
     decoded = decodeURIComponent(stripped);
   } catch {
     return { ok: false, status: 400, message: 'malformed path encoding' };
+  }
+
+  if (FORBIDDEN_DECODED_CHARS.test(decoded)) {
+    return { ok: false, status: 400, message: 'forbidden character or nested encoding in path' };
   }
 
   const normalized = normalizePosixPath(decoded);
@@ -72,6 +82,8 @@ export interface EvalSvcProxyBaseOptions {
   stripPrefix?: string;
   /** Timeout (ms) for standard JSON requests (default 15_000). */
   timeoutMs?: number;
+  /** Maximum inbound request body size in bytes for Node proxy (default 5 MiB). */
+  maxBodyBytes?: number;
   /** Connect timeout (ms) for SSE streams (default 10_000). */
   sseConnectTimeoutMs?: number;
   /** Heartbeat comment interval (ms) for SSE streams (default 25_000). */

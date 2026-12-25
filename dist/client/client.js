@@ -187,9 +187,11 @@ export class EvalSvcClient {
         const timer = opts?.timeoutMs !== undefined
             ? setTimeout(() => controller.abort(new Error(`Timed out waiting for run ${runId}`)), opts.timeoutMs)
             : undefined;
+        let completed = false;
         try {
             for await (const event of this.streamRunEvents(runId, { signal: controller.signal })) {
                 if (event.type === 'run.completed') {
+                    completed = true;
                     break;
                 }
             }
@@ -200,6 +202,9 @@ export class EvalSvcClient {
             opts?.signal?.removeEventListener('abort', onExternalAbort);
         }
         const [run, cellsPage] = await Promise.all([this.runs.get(runId), this.runs.listCells(runId)]);
+        if (!completed && !['COMPLETED', 'FAILED', 'CANCELLED'].includes(run.status)) {
+            throw new Error(`SSE stream closed before run ${runId} reached a terminal status (last status: ${run.status})`);
+        }
         return { run, cells: cellsPage.items };
     }
 }

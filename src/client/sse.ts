@@ -1,5 +1,7 @@
 import type { EvalSseEvent } from '../types/dtos.js';
 
+const MAX_SSE_BUFFER_CHARS = 1 * 1024 * 1024;
+
 /**
  * Parses a standard Server-Sent Events byte stream into typed `EvalSseEvent`
  * objects. Ignores comment heartbeat lines (`: ping`).
@@ -22,6 +24,10 @@ export async function* parseSseStream(body: ReadableStream<Uint8Array>): AsyncGe
         const event = parseSseBlock(block);
         if (event !== null) yield event;
         boundary = findEventBoundary(buffer);
+      }
+
+      if (buffer.length > MAX_SSE_BUFFER_CHARS) {
+        throw new Error(`SSE event buffer exceeded maximum size of ${MAX_SSE_BUFFER_CHARS} characters`);
       }
     }
 
