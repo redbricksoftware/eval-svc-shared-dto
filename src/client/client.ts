@@ -2,6 +2,8 @@ import type {
   CatalogResponseDTO,
   CreateCellOnRunDTO,
   CreateTestCaseDTO,
+  EvalAttachmentDownload,
+  EvalAttachmentMetadataDTO,
   EvalSettingsDTO,
   EvalSseEvent,
   HealthDetailsDTO,
@@ -14,6 +16,7 @@ import type {
   RunCellsPageDTO,
   RunDTO,
   RunsPageDTO,
+  SuiteSummaryDTO,
   TestCaseDTO,
   TestCasesPageDTO,
   TestProviderKeyDTO,
@@ -21,6 +24,7 @@ import type {
   TriggerRunResponseDTO,
   UpdateEvalSettingsDTO,
   UpdateTestCaseDTO,
+  UploadAttachmentInput,
 } from '../types/dtos.js';
 import { EvalRunStatusENUM } from '../types/enums.js';
 import { EvalSvcApiError, toApiError } from './errors.js';
@@ -103,6 +107,15 @@ export class EvalSvcClient {
     get: () => Promise<EvalSettingsDTO>;
     update: (patch: UpdateEvalSettingsDTO) => Promise<EvalSettingsDTO>;
     testProvider: (dto: TestProviderKeyDTO) => Promise<TestProviderKeyResultDTO>;
+  };
+
+  readonly attachments: {
+    upload: (input: UploadAttachmentInput) => Promise<EvalAttachmentMetadataDTO>;
+    get: (id: string) => Promise<EvalAttachmentDownload>;
+  };
+
+  readonly suites: {
+    summary: (tag: string) => Promise<SuiteSummaryDTO>;
   };
 
   constructor(options: EvalSvcClientOptions) {
@@ -211,6 +224,96 @@ export class EvalSvcClient {
       update: (patch) => this.request<EvalSettingsDTO>('PATCH', '/settings', { body: patch }),
       testProvider: (dto) =>
         this.request<TestProviderKeyResultDTO>('POST', '/settings/test-provider', { body: dto }),
+    };
+
+    this.attachments = {
+      upload: (input) => this.uploadAttachment(input),
+      get: (id) => this.getAttachment(id),
+    };
+
+    this.suites = {
+      summary: (tag) =>
+        this.request<SuiteSummaryDTO>('GET', '/suites/summary', {
+          query: { tag },
+        }),
+    };
+  }
+
+  async uploadAttachment(input: UploadAttachmentInput): Promise<EvalAttachmentMetadataDTO> {
+    if ('dataBase64' in input) {
+      return this.request<EvalAttachmentMetadataDTO>('POST', '/attachments', {
+        body: {
+          ...(input.filename !== undefined ? { filename: input.filename } : {}),
+          mimeType: input.mimeType,
+          dataBase64: input.dataBase64,
+        },
+      });
+    }
+
+    const form = new FormData();
+    const blob =
+      input.data instanceof Blob
+        ? input.data
+        : new Blob(
+            [input.data instanceof Uint8Array ? new Uint8Array(input.data) : input.data],
+            { type: input.mimeType },
+          );
+    form.append('file', blob, input.filename ?? 'upload');
+
+    const headers = await this.buildHeaders({
+      hasBody: false,
+      accept: 'application/json',
+    });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+
+    let res: Response;
+    try {
+      res = await this.fetchImpl(this.buildUrl('/attachments'), {
+        method: 'POST',
+        headers,
+        body: form,
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+
+    if (!res.ok) {
+      const errBody = await readResponseBody(res);
+      throw toApiError(res.status, errBody, `eval-svc returned HTTP ${res.status}`);
+    }
+
+    return (await res.json()) as EvalAttachmentMetadataDTO;
+  }
+
+  async getAttachment(id: string): Promise<EvalAttachmentDownload> {
+    const headers = await this.buildHeaders({ accept: '*/*' });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+
+    let res: Response;
+    try {
+      res = await this.fetchImpl(this.buildUrl(`/attachments/${encodeURIComponent(id)}`), {
+        method: 'GET',
+        headers,
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+
+    if (!res.ok) {
+      const errBody = await readResponseBody(res);
+      throw toApiError(res.status, errBody, `eval-svc returned HTTP ${res.status}`);
+    }
+
+    const data = await res.arrayBuffer();
+    return {
+      data,
+      mimeType: res.headers.get('content-type') ?? 'application/octet-stream',
+      byteSize: data.byteLength,
+      cacheControl: res.headers.get('cache-control'),
     };
   }
 

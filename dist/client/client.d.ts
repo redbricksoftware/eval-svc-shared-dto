@@ -1,4 +1,4 @@
-import type { CatalogResponseDTO, CreateCellOnRunDTO, CreateTestCaseDTO, EvalSettingsDTO, EvalSseEvent, HealthDetailsDTO, HealthStatusDTO, ListRunCellsParams, ListRunsParams, ListTestCasesParams, RotateWebhookTokenResponseDTO, RunCellDTO, RunCellsPageDTO, RunDTO, RunsPageDTO, TestCaseDTO, TestCasesPageDTO, TestProviderKeyDTO, TestProviderKeyResultDTO, TriggerRunResponseDTO, UpdateEvalSettingsDTO, UpdateTestCaseDTO } from '../types/dtos.js';
+import type { CatalogResponseDTO, CreateCellOnRunDTO, CreateTestCaseDTO, EvalAttachmentDownload, EvalAttachmentMetadataDTO, EvalSettingsDTO, EvalSseEvent, HealthDetailsDTO, HealthStatusDTO, ListRunCellsParams, ListRunsParams, ListTestCasesParams, RotateWebhookTokenResponseDTO, RunCellDTO, RunCellsPageDTO, RunDTO, RunsPageDTO, SuiteSummaryDTO, TestCaseDTO, TestCasesPageDTO, TestProviderKeyDTO, TestProviderKeyResultDTO, TriggerRunResponseDTO, UpdateEvalSettingsDTO, UpdateTestCaseDTO, UploadAttachmentInput } from '../types/dtos.js';
 export interface EvalSvcClientOptions {
     /** Base URL of eval-svc (server-side) or your authenticated proxy. */
     baseUrl: string;
@@ -68,7 +68,16 @@ export declare class EvalSvcClient {
         update: (patch: UpdateEvalSettingsDTO) => Promise<EvalSettingsDTO>;
         testProvider: (dto: TestProviderKeyDTO) => Promise<TestProviderKeyResultDTO>;
     };
+    readonly attachments: {
+        upload: (input: UploadAttachmentInput) => Promise<EvalAttachmentMetadataDTO>;
+        get: (id: string) => Promise<EvalAttachmentDownload>;
+    };
+    readonly suites: {
+        summary: (tag: string) => Promise<SuiteSummaryDTO>;
+    };
     constructor(options: EvalSvcClientOptions);
+    uploadAttachment(input: UploadAttachmentInput): Promise<EvalAttachmentMetadataDTO>;
+    getAttachment(id: string): Promise<EvalAttachmentDownload>;
     private buildHeaders;
     private buildUrl;
     private request;

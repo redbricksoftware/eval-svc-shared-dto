@@ -18,6 +18,8 @@ export class EvalSvcClient {
     runs;
     catalog;
     settings;
+    attachments;
+    suites;
     constructor(options) {
         if (!options?.baseUrl || typeof options.baseUrl !== 'string') {
             throw new Error('EvalSvcClient requires a non-empty baseUrl');
@@ -96,6 +98,81 @@ export class EvalSvcClient {
             get: () => this.request('GET', '/settings'),
             update: (patch) => this.request('PATCH', '/settings', { body: patch }),
             testProvider: (dto) => this.request('POST', '/settings/test-provider', { body: dto }),
+        };
+        this.attachments = {
+            upload: (input) => this.uploadAttachment(input),
+            get: (id) => this.getAttachment(id),
+        };
+        this.suites = {
+            summary: (tag) => this.request('GET', '/suites/summary', {
+                query: { tag },
+            }),
+        };
+    }
+    async uploadAttachment(input) {
+        if ('dataBase64' in input) {
+            return this.request('POST', '/attachments', {
+                body: {
+                    ...(input.filename !== undefined ? { filename: input.filename } : {}),
+                    mimeType: input.mimeType,
+                    dataBase64: input.dataBase64,
+                },
+            });
+        }
+        const form = new FormData();
+        const blob = input.data instanceof Blob
+            ? input.data
+            : new Blob([input.data instanceof Uint8Array ? new Uint8Array(input.data) : input.data], { type: input.mimeType });
+        form.append('file', blob, input.filename ?? 'upload');
+        const headers = await this.buildHeaders({
+            hasBody: false,
+            accept: 'application/json',
+        });
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+        let res;
+        try {
+            res = await this.fetchImpl(this.buildUrl('/attachments'), {
+                method: 'POST',
+                headers,
+                body: form,
+                signal: controller.signal,
+            });
+        }
+        finally {
+            clearTimeout(timer);
+        }
+        if (!res.ok) {
+            const errBody = await readResponseBody(res);
+            throw toApiError(res.status, errBody, `eval-svc returned HTTP ${res.status}`);
+        }
+        return (await res.json());
+    }
+    async getAttachment(id) {
+        const headers = await this.buildHeaders({ accept: '*/*' });
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+        let res;
+        try {
+            res = await this.fetchImpl(this.buildUrl(`/attachments/${encodeURIComponent(id)}`), {
+                method: 'GET',
+                headers,
+                signal: controller.signal,
+            });
+        }
+        finally {
+            clearTimeout(timer);
+        }
+        if (!res.ok) {
+            const errBody = await readResponseBody(res);
+            throw toApiError(res.status, errBody, `eval-svc returned HTTP ${res.status}`);
+        }
+        const data = await res.arrayBuffer();
+        return {
+            data,
+            mimeType: res.headers.get('content-type') ?? 'application/octet-stream',
+            byteSize: data.byteLength,
+            cacheControl: res.headers.get('cache-control'),
         };
     }
     async buildHeaders(opts) {

@@ -1,5 +1,14 @@
 import { isUuid, validateAndStripProxyPath, } from './path-guard.js';
-const SAFE_RESPONSE_HEADERS = ['content-type', 'location', 'x-request-id', 'retry-after'];
+const SAFE_RESPONSE_HEADERS = [
+    'content-type',
+    'content-length',
+    'cache-control',
+    'etag',
+    'content-disposition',
+    'location',
+    'x-request-id',
+    'retry-after',
+];
 function jsonError(status, message, extra) {
     return new Response(JSON.stringify({ message, ...extra }), {
         status,
@@ -161,9 +170,9 @@ export function createFetchProxyHandler(options) {
         const hasBody = method === 'POST' || method === 'PUT' || method === 'PATCH';
         let body;
         if (hasBody) {
-            const text = await request.text();
-            if (text !== '')
-                body = text;
+            const buf = await request.arrayBuffer();
+            if (buf.byteLength > 0)
+                body = buf;
         }
         let upstream;
         try {

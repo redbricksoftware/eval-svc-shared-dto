@@ -150,6 +150,56 @@ describe('createFetchProxyHandler', () => {
     const text = await res.text();
     expect(text).toContain('run.completed');
   });
+
+  it('forwards binary POST /attachments and GET /attachments/:id headers intact', async () => {
+    const binary = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x80]);
+    const fetchMock = jest.fn<typeof fetch>().mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/attachments') && init?.method === 'POST') {
+        const sent = new Uint8Array(init.body as ArrayBuffer);
+        expect(Array.from(sent)).toEqual(Array.from(binary));
+        return new Response(JSON.stringify({ id: 'att-1' }), {
+          status: 201,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.endsWith('/attachments/att-1') && init?.method === 'GET') {
+        return new Response(binary, {
+          status: 200,
+          headers: {
+            'Content-Type': 'image/jpeg',
+            'Content-Length': String(binary.byteLength),
+            'Cache-Control': 'private, max-age=31536000, immutable',
+          },
+        });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    const proxy = createFetchProxyHandler({
+      baseUrl: 'http://eval-svc:3002',
+      internalToken: 'internal-secret',
+      stripPrefix: '/admin/eval-svc',
+      fetch: fetchMock,
+    });
+
+    const uploadRes = await proxy(
+      new Request('http://host/admin/eval-svc/attachments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'multipart/form-data; boundary=xyz' },
+        body: binary,
+      }),
+    );
+    expect(uploadRes.status).toBe(201);
+    expect(await uploadRes.json()).toEqual({ id: 'att-1' });
+
+    const getRes = await proxy(new Request('http://host/admin/eval-svc/attachments/att-1'));
+    expect(getRes.status).toBe(200);
+    expect(getRes.headers.get('Content-Type')).toBe('image/jpeg');
+    expect(getRes.headers.get('Content-Length')).toBe(String(binary.byteLength));
+    expect(getRes.headers.get('Cache-Control')).toBe('private, max-age=31536000, immutable');
+    expect(Array.from(new Uint8Array(await getRes.arrayBuffer()))).toEqual(Array.from(binary));
+  });
 });
 
 class MockServerResponse extends EventEmitter {
@@ -267,5 +317,61 @@ describe('createNodeProxyHandler', () => {
     expect(res.headers.get('content-type')).toBe('text/event-stream');
     expect(res.headers.get('x-accel-buffering')).toBe('no');
     expect(res.bodyText()).toContain('run.completed');
+  });
+
+  it('forwards binary POST /attachments and GET /attachments/:id responses without UTF-8 corruption', async () => {
+    const binary = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0xff, 0xfe]);
+    const fetchMock = jest.fn<typeof fetch>().mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/attachments') && init?.method === 'POST') {
+        const sent = Buffer.from(init.body as Uint8Array);
+        expect(sent.equals(binary)).toBe(true);
+        return new Response(JSON.stringify({ id: 'att-bin' }), {
+          status: 201,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(binary, {
+        status: 200,
+        headers: {
+          'Content-Type': 'image/png',
+          'Content-Length': String(binary.byteLength),
+          'Cache-Control': 'private, max-age=31536000, immutable',
+        },
+      });
+    });
+
+    const handler = createNodeProxyHandler({
+      baseUrl: 'http://eval-svc:3002',
+      internalToken: 'internal-secret',
+      stripPrefix: '/admin/eval-svc',
+      fetch: fetchMock,
+    });
+
+    async function* streamBinary() {
+      yield binary;
+    }
+    const uploadReq = Object.assign(streamBinary(), {
+      method: 'POST',
+      originalUrl: '/admin/eval-svc/attachments',
+      headers: { 'content-type': 'multipart/form-data; boundary=abc' },
+    }) as unknown as NodeProxyRequest;
+    const uploadRes = new MockServerResponse();
+    await handler(uploadReq, uploadRes as unknown as ServerResponse);
+    expect(uploadRes.statusCode).toBe(201);
+    expect(JSON.parse(uploadRes.bodyText())).toEqual({ id: 'att-bin' });
+
+    const getReq = {
+      method: 'GET',
+      originalUrl: '/admin/eval-svc/attachments/att-bin',
+      headers: {},
+    } as unknown as NodeProxyRequest;
+    const getRes = new MockServerResponse();
+    await handler(getReq, getRes as unknown as ServerResponse);
+    expect(getRes.statusCode).toBe(200);
+    expect(getRes.headers.get('content-type')).toBe('image/png');
+    expect(getRes.headers.get('content-length')).toBe(String(binary.byteLength));
+    expect(getRes.headers.get('cache-control')).toBe('private, max-age=31536000, immutable');
+    expect(Buffer.concat(getRes.chunks).equals(binary)).toBe(true);
   });
 });

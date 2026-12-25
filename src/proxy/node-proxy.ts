@@ -20,7 +20,16 @@ export interface NodeProxyHandlerOptions extends EvalSvcProxyBaseOptions {
   getUserId?: (req: NodeProxyRequest) => string | null | undefined | Promise<string | null | undefined>;
 }
 
-const SAFE_RESPONSE_HEADERS = ['content-type', 'location', 'x-request-id', 'retry-after'] as const;
+const SAFE_RESPONSE_HEADERS = [
+  'content-type',
+  'content-length',
+  'cache-control',
+  'etag',
+  'content-disposition',
+  'location',
+  'x-request-id',
+  'retry-after',
+] as const;
 
 function writeJson(res: ServerResponse, status: number, payload: Record<string, unknown>): void {
   if (res.headersSent) {
@@ -34,6 +43,7 @@ function writeJson(res: ServerResponse, status: number, payload: Record<string, 
 }
 
 const DEFAULT_MAX_BODY_BYTES = 5 * 1024 * 1024;
+const ATTACHMENT_MAX_BODY_BYTES = 15 * 1024 * 1024;
 
 class BodyTooLargeError extends Error {
   constructor(maxBytes: number) {
@@ -42,14 +52,15 @@ class BodyTooLargeError extends Error {
   }
 }
 
-async function readRawBody(req: NodeProxyRequest, maxBodyBytes: number): Promise<string | undefined> {
+async function readRawBody(req: NodeProxyRequest, maxBodyBytes: number): Promise<Buffer | string | undefined> {
   if (req.body !== undefined) {
-    const out =
-      typeof req.body === 'string'
-        ? req.body
-        : Buffer.isBuffer(req.body)
-          ? req.body.toString('utf8')
-          : JSON.stringify(req.body);
+    if (Buffer.isBuffer(req.body)) {
+      if (req.body.byteLength > maxBodyBytes) {
+        throw new BodyTooLargeError(maxBodyBytes);
+      }
+      return req.body;
+    }
+    const out = typeof req.body === 'string' ? req.body : JSON.stringify(req.body);
     if (Buffer.byteLength(out, 'utf8') > maxBodyBytes) {
       throw new BodyTooLargeError(maxBodyBytes);
     }
@@ -66,7 +77,7 @@ async function readRawBody(req: NodeProxyRequest, maxBodyBytes: number): Promise
     chunks.push(buf);
   }
   if (chunks.length === 0) return undefined;
-  return Buffer.concat(chunks).toString('utf8');
+  return Buffer.concat(chunks);
 }
 
 /**
@@ -81,7 +92,6 @@ export function createNodeProxyHandler(
   const baseUrl = options.baseUrl.replace(/\/+$/, '');
   const fetchImpl = options.fetch ?? globalThis.fetch;
   const timeoutMs = options.timeoutMs ?? 15_000;
-  const maxBodyBytes = options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
   const sseConnectTimeoutMs = options.sseConnectTimeoutMs ?? 10_000;
   const sseHeartbeatMs = options.sseHeartbeatMs ?? 25_000;
   const sseMaxDurationMs = options.sseMaxDurationMs ?? 1_800_000;
@@ -211,13 +221,18 @@ export function createNodeProxyHandler(
       return;
     }
 
+    const effectiveMaxBodyBytes =
+      options.maxBodyBytes ??
+      (guard.path === '/attachments' || guard.path === '/attachments/'
+        ? ATTACHMENT_MAX_BODY_BYTES
+        : DEFAULT_MAX_BODY_BYTES);
     const timeoutCtrl = new AbortController();
     const timer = setTimeout(() => timeoutCtrl.abort('timeout'), timeoutMs);
     const hasBody = method === 'POST' || method === 'PUT' || method === 'PATCH';
-    let rawBody: string | undefined;
+    let rawBody: Buffer | string | undefined;
     if (hasBody) {
       try {
-        rawBody = await readRawBody(req, maxBodyBytes);
+        rawBody = await readRawBody(req, effectiveMaxBodyBytes);
       } catch (err) {
         clearTimeout(timer);
         if (err instanceof BodyTooLargeError) {
@@ -236,7 +251,7 @@ export function createNodeProxyHandler(
       upstream = await fetchImpl(targetUrl, {
         method,
         headers: upstreamHeaders,
-        body: rawBody,
+        body: Buffer.isBuffer(rawBody) ? new Uint8Array(rawBody) : rawBody,
         redirect: 'manual',
         signal: timeoutCtrl.signal,
       });

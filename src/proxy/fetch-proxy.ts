@@ -12,7 +12,16 @@ export interface FetchProxyHandlerOptions extends EvalSvcProxyBaseOptions {
   getUserId?: (request: Request) => string | null | undefined | Promise<string | null | undefined>;
 }
 
-const SAFE_RESPONSE_HEADERS = ['content-type', 'location', 'x-request-id', 'retry-after'] as const;
+const SAFE_RESPONSE_HEADERS = [
+  'content-type',
+  'content-length',
+  'cache-control',
+  'etag',
+  'content-disposition',
+  'location',
+  'x-request-id',
+  'retry-after',
+] as const;
 
 function jsonError(status: number, message: string, extra?: Record<string, unknown>): Response {
   return new Response(JSON.stringify({ message, ...extra }), {
@@ -177,8 +186,8 @@ export function createFetchProxyHandler(options: FetchProxyHandlerOptions): (req
     const hasBody = method === 'POST' || method === 'PUT' || method === 'PATCH';
     let body: BodyInit | undefined;
     if (hasBody) {
-      const text = await request.text();
-      if (text !== '') body = text;
+      const buf = await request.arrayBuffer();
+      if (buf.byteLength > 0) body = buf;
     }
 
     let upstream: Response;

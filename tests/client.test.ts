@@ -365,4 +365,156 @@ describe('EvalSvcClient', () => {
     });
     await expect(client.testCases.revokeWebhookToken('tc-1')).resolves.toBeUndefined();
   });
+
+  it('uploads attachment via JSON base64 payload', async () => {
+    const metadata = {
+      id: 'att-1',
+      sha256: 'a'.repeat(64),
+      mimeType: 'image/png' as const,
+      byteSize: 4,
+      width: 1,
+      height: 1,
+      filename: 'dot.png',
+    };
+    const fetchMock = jest.fn<typeof fetch>().mockImplementation(async (input, init) => {
+      expect(String(input)).toBe('http://eval-svc:3002/attachments');
+      expect(init?.method).toBe('POST');
+      const headers = new Headers(init?.headers);
+      expect(headers.get('Content-Type')).toBe('application/json');
+      expect(JSON.parse(String(init?.body))).toEqual({
+        filename: 'dot.png',
+        mimeType: 'image/png',
+        dataBase64: 'AQIDBA==',
+      });
+      return new Response(JSON.stringify(metadata), { status: 201 });
+    });
+
+    const client = createEvalSvcClient({
+      baseUrl: 'http://eval-svc:3002',
+      internalToken: 'tok',
+      fetch: fetchMock,
+    });
+
+    await expect(
+      client.uploadAttachment({
+        filename: 'dot.png',
+        mimeType: 'image/png',
+        dataBase64: 'AQIDBA==',
+      }),
+    ).resolves.toEqual(metadata);
+    await expect(
+      client.attachments.upload({
+        filename: 'dot.png',
+        mimeType: 'image/png',
+        dataBase64: 'AQIDBA==',
+      }),
+    ).resolves.toEqual(metadata);
+  });
+
+  it('uploads attachment via multipart binary FormData without forcing Content-Type', async () => {
+    const metadata = {
+      id: 'att-2',
+      sha256: 'b'.repeat(64),
+      mimeType: 'image/webp' as const,
+      byteSize: 3,
+      width: null,
+      height: null,
+      filename: 'sample.webp',
+    };
+    const fetchMock = jest.fn<typeof fetch>().mockImplementation(async (input, init) => {
+      expect(String(input)).toBe('http://eval-svc:3002/attachments');
+      expect(init?.method).toBe('POST');
+      const headers = new Headers(init?.headers);
+      expect(headers.get('Content-Type')).toBeNull();
+      expect(init?.body).toBeInstanceOf(FormData);
+      const form = init?.body as FormData;
+      const file = form.get('file') as File;
+      expect(file.name).toBe('sample.webp');
+      expect(file.type).toBe('image/webp');
+      expect(Array.from(new Uint8Array(await file.arrayBuffer()))).toEqual([1, 2, 3]);
+      return new Response(JSON.stringify(metadata), { status: 201 });
+    });
+
+    const client = createEvalSvcClient({
+      baseUrl: 'http://eval-svc:3002',
+      internalToken: 'tok',
+      fetch: fetchMock,
+    });
+
+    await expect(
+      client.uploadAttachment({
+        filename: 'sample.webp',
+        mimeType: 'image/webp',
+        data: new Uint8Array([1, 2, 3]),
+      }),
+    ).resolves.toEqual(metadata);
+  });
+
+  it('downloads raw attachment bytes with headers and surfaces 404', async () => {
+    const raw = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+    const fetchMock = jest.fn<typeof fetch>().mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/attachments/att-1')) {
+        return new Response(raw, {
+          status: 200,
+          headers: {
+            'Content-Type': 'image/png',
+            'Cache-Control': 'private, max-age=31536000, immutable',
+          },
+        });
+      }
+      return new Response(JSON.stringify({ message: 'attachment missing not found' }), { status: 404 });
+    });
+
+    const client = createEvalSvcClient({
+      baseUrl: 'http://eval-svc:3002',
+      internalToken: 'tok',
+      fetch: fetchMock,
+    });
+
+    const downloaded = await client.getAttachment('att-1');
+    expect(downloaded.mimeType).toBe('image/png');
+    expect(downloaded.byteSize).toBe(4);
+    expect(downloaded.cacheControl).toBe('private, max-age=31536000, immutable');
+    expect(Array.from(new Uint8Array(downloaded.data))).toEqual([0x89, 0x50, 0x4e, 0x47]);
+
+    await expect(client.attachments.get('missing')).rejects.toMatchObject({
+      name: 'EvalSvcApiError',
+      status: 404,
+    });
+  });
+
+  it('fetches suite summary by tag', async () => {
+    const summary = {
+      tag: 'microscope-v1',
+      testCaseCount: 2,
+      latestRunCount: 2,
+      models: [
+        {
+          provider: EvalProviderENUM.GEMINI,
+          modelId: 'gemini-2.5-flash',
+          totalCells: 2,
+          passedCells: 2,
+          failedCells: 0,
+          erroredCells: 0,
+          passRate: 1,
+          errorRate: 0,
+          avgLatencyMs: 320,
+          totalCostUsd: 0.002,
+        },
+      ],
+    };
+    const fetchMock = jest.fn<typeof fetch>().mockImplementation(async (input) => {
+      expect(String(input)).toBe('http://eval-svc:3002/suites/summary?tag=microscope-v1');
+      return new Response(JSON.stringify(summary), { status: 200 });
+    });
+
+    const client = createEvalSvcClient({
+      baseUrl: 'http://eval-svc:3002',
+      internalToken: 'tok',
+      fetch: fetchMock,
+    });
+
+    await expect(client.suites.summary('microscope-v1')).resolves.toEqual(summary);
+  });
 });

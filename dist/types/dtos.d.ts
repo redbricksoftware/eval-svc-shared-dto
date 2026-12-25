@@ -3,6 +3,57 @@ export interface PageResult<T> {
     items: T[];
     nextCursor: string | null;
 }
+export type EvalAttachmentMimeType = 'image/jpeg' | 'image/png' | 'image/webp';
+export interface EvalAttachmentRefDTO {
+    id: string;
+    sha256: string;
+    mimeType: EvalAttachmentMimeType;
+    filename?: string;
+}
+export interface EvalAttachmentMetadataDTO {
+    id: string;
+    sha256: string;
+    mimeType: EvalAttachmentMimeType;
+    byteSize: number;
+    width: number | null;
+    height: number | null;
+    filename: string | null;
+}
+export interface UploadAttachmentJsonInput {
+    filename?: string;
+    mimeType: EvalAttachmentMimeType;
+    dataBase64: string;
+}
+export interface UploadAttachmentBytesInput {
+    filename?: string;
+    mimeType: EvalAttachmentMimeType;
+    data: Uint8Array | ArrayBuffer | Blob;
+}
+export type UploadAttachmentInput = UploadAttachmentJsonInput | UploadAttachmentBytesInput;
+export interface EvalAttachmentDownload {
+    data: ArrayBuffer;
+    mimeType: string;
+    byteSize: number;
+    cacheControl: string | null;
+}
+export interface SuiteModelSummaryDTO {
+    provider: EvalProviderENUM;
+    modelId: string;
+    totalCells: number;
+    passedCells: number;
+    failedCells: number;
+    erroredCells: number;
+    passRate: number;
+    errorRate: number;
+    avgLatencyMs: number;
+    totalCostUsd: number;
+}
+export interface SuiteSummaryDTO {
+    tag: string;
+    testCaseCount: number;
+    latestRunCount: number;
+    models: SuiteModelSummaryDTO[];
+}
 export interface ModelSelectionDTO {
     provider: EvalProviderENUM;
     modelId: string;
@@ -32,6 +83,7 @@ export interface TestCaseDTO {
     models: ModelSelectionDTO[];
     fieldOverrides: unknown | null;
     tags: string[];
+    attachments?: EvalAttachmentRefDTO[];
     enabled: boolean;
     createdBy: string | null;
     updatedBy: string | null;
@@ -60,6 +112,7 @@ export interface CreateTestCaseDTO {
     models: ModelSelectionDTO[];
     fieldOverrides?: unknown;
     tags?: string[];
+    attachments?: EvalAttachmentRefDTO[];
     enabled?: boolean;
 }
 export interface UpdateTestCaseDTO {
@@ -84,6 +137,7 @@ export interface UpdateTestCaseDTO {
     models?: ModelSelectionDTO[];
     fieldOverrides?: unknown;
     tags?: string[];
+    attachments?: EvalAttachmentRefDTO[];
     enabled?: boolean;
 }
 export interface CloneTestCaseDTO {
