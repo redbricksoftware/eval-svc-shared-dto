@@ -20,6 +20,8 @@ export class EvalSvcClient {
     settings;
     attachments;
     suites;
+    ai;
+    apiKeys;
     constructor(options) {
         if (!options?.baseUrl || typeof options.baseUrl !== 'string') {
             throw new Error('EvalSvcClient requires a non-empty baseUrl');
@@ -107,6 +109,15 @@ export class EvalSvcClient {
             summary: (tag) => this.request('GET', '/suites/summary', {
                 query: { tag },
             }),
+        };
+        this.ai = {
+            status: () => this.request('GET', '/ai/status'),
+            chat: (body, opts) => this.requestStream('POST', '/ai/chat', body, opts),
+        };
+        this.apiKeys = {
+            list: () => this.request('GET', '/api-keys'),
+            create: (dto) => this.request('POST', '/api-keys', { body: dto }),
+            revoke: (id) => this.request('DELETE', `/api-keys/${encodeURIComponent(id)}`),
         };
     }
     async uploadAttachment(input) {
@@ -240,6 +251,24 @@ export class EvalSvcClient {
         finally {
             clearTimeout(timer);
         }
+    }
+    async requestStream(method, path, body, opts) {
+        const headers = await this.buildHeaders({
+            hasBody: body !== undefined,
+            accept: 'text/event-stream',
+        });
+        const res = await this.fetchImpl(this.buildUrl(path), {
+            method,
+            headers,
+            body: body !== undefined ? JSON.stringify(body) : undefined,
+            redirect: 'manual',
+            signal: opts?.signal,
+        });
+        if (!res.ok) {
+            const errBody = await readResponseBody(res);
+            throw toApiError(res.status, errBody, `eval-svc returned HTTP ${res.status}`);
+        }
+        return res;
     }
     async *streamRunEvents(runId, opts) {
         const headers = await this.buildHeaders({ accept: 'text/event-stream' });

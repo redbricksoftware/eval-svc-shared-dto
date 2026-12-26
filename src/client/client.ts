@@ -1,13 +1,18 @@
 import type {
   CatalogResponseDTO,
   CreateCellOnRunDTO,
+  CreateEvalApiKeyDTO,
   CreateTestCaseDTO,
+  EvalAiChatRequestDTO,
+  EvalAiStatusDTO,
+  EvalApiKeyMetadataDTO,
   EvalAttachmentDownload,
   EvalAttachmentMetadataDTO,
   EvalSettingsDTO,
   EvalSseEvent,
   HealthDetailsDTO,
   HealthStatusDTO,
+  IssuedEvalApiKeyDTO,
   ListRunCellsParams,
   ListRunsParams,
   ListTestCasesParams,
@@ -116,6 +121,17 @@ export class EvalSvcClient {
 
   readonly suites: {
     summary: (tag: string) => Promise<SuiteSummaryDTO>;
+  };
+
+  readonly ai: {
+    status: () => Promise<EvalAiStatusDTO>;
+    chat: (body: EvalAiChatRequestDTO, opts?: { signal?: AbortSignal }) => Promise<Response>;
+  };
+
+  readonly apiKeys: {
+    list: () => Promise<EvalApiKeyMetadataDTO[]>;
+    create: (dto: CreateEvalApiKeyDTO) => Promise<IssuedEvalApiKeyDTO>;
+    revoke: (id: string) => Promise<EvalApiKeyMetadataDTO>;
   };
 
   constructor(options: EvalSvcClientOptions) {
@@ -236,6 +252,17 @@ export class EvalSvcClient {
         this.request<SuiteSummaryDTO>('GET', '/suites/summary', {
           query: { tag },
         }),
+    };
+
+    this.ai = {
+      status: () => this.request<EvalAiStatusDTO>('GET', '/ai/status'),
+      chat: (body, opts) => this.requestStream('POST', '/ai/chat', body, opts),
+    };
+
+    this.apiKeys = {
+      list: () => this.request<EvalApiKeyMetadataDTO[]>('GET', '/api-keys'),
+      create: (dto) => this.request<IssuedEvalApiKeyDTO>('POST', '/api-keys', { body: dto }),
+      revoke: (id) => this.request<EvalApiKeyMetadataDTO>('DELETE', `/api-keys/${encodeURIComponent(id)}`),
     };
   }
 
@@ -395,6 +422,30 @@ export class EvalSvcClient {
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  private async requestStream(
+    method: string,
+    path: string,
+    body: unknown,
+    opts?: { signal?: AbortSignal },
+  ): Promise<Response> {
+    const headers = await this.buildHeaders({
+      hasBody: body !== undefined,
+      accept: 'text/event-stream',
+    });
+    const res = await this.fetchImpl(this.buildUrl(path), {
+      method,
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+      redirect: 'manual',
+      signal: opts?.signal,
+    });
+    if (!res.ok) {
+      const errBody = await readResponseBody(res);
+      throw toApiError(res.status, errBody, `eval-svc returned HTTP ${res.status}`);
+    }
+    return res;
   }
 
   private async *streamRunEvents(

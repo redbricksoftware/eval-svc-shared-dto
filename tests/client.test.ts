@@ -609,4 +609,40 @@ describe('EvalSvcClient', () => {
     preAborted.abort(new Error('caller cancelled'));
     await expect(client.runs.waitForCompletion('hang', { signal: preAborted.signal })).rejects.toThrow(/caller cancelled/);
   });
+
+  it('supports ai.status, ai.chat streaming, and apiKeys CRUD', async () => {
+    const calls: Array<{ url: string; method: string; body?: string }> = [];
+    const fetchMock = jest.fn<typeof fetch>().mockImplementation(async (input, init) => {
+      const url = String(input);
+      calls.push({ url, method: init?.method ?? 'GET', body: init?.body ? String(init.body) : undefined });
+      if (url.endsWith('/ai/status')) {
+        return new Response(JSON.stringify({ enabled: true, provider: EvalProviderENUM.ANTHROPIC, model: 'claude-sonnet-4' }), { status: 200 });
+      }
+      if (url.endsWith('/ai/chat')) {
+        if (init?.body && String(init.body).includes('fail')) {
+          return new Response(JSON.stringify({ message: 'unavailable' }), { status: 503 });
+        }
+        return new Response('data: ok\n\n', { status: 200, headers: { 'content-type': 'text/event-stream' } });
+      }
+      if (url.endsWith('/api-keys') && init?.method === 'GET') {
+        return new Response(JSON.stringify([{ id: 'k1', name: 'ops', keyPrefix: 'eval_mcp_a', role: 'operator', scopes: ['eval:read', 'eval:write'], lastUsedAt: null, revokedAt: null, createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' }]), { status: 200 });
+      }
+      if (url.endsWith('/api-keys') && init?.method === 'POST') {
+        return new Response(JSON.stringify({ id: 'k2', name: 'ci', keyPrefix: 'eval_mcp_b', role: 'viewer', scopes: ['eval:read'], plaintext: 'eval_mcp_b_secret', lastUsedAt: null, revokedAt: null, createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' }), { status: 201 });
+      }
+      return new Response(JSON.stringify({ id: 'k2', revokedAt: '2026-12-02T00:00:00Z' }), { status: 200 });
+    });
+
+    const client = createEvalSvcClient({ baseUrl: 'http://eval-svc:3002', internalToken: 'tok', fetch: fetchMock });
+
+    await expect(client.ai.status()).resolves.toMatchObject({ enabled: true, model: 'claude-sonnet-4' });
+    const chatRes = await client.ai.chat({ messages: [{ role: 'user', content: 'hi' }] });
+    expect(chatRes.status).toBe(200);
+    await expect(chatRes.text()).resolves.toBe('data: ok\n\n');
+    await expect(client.ai.chat({ messages: [{ role: 'user', content: 'fail' }] })).rejects.toMatchObject({ status: 503 });
+
+    await expect(client.apiKeys.list()).resolves.toHaveLength(1);
+    await expect(client.apiKeys.create({ name: 'ci', role: 'viewer' })).resolves.toMatchObject({ plaintext: 'eval_mcp_b_secret' });
+    await expect(client.apiKeys.revoke('k2')).resolves.toMatchObject({ id: 'k2' });
+  });
 });

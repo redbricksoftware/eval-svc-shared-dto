@@ -414,3 +414,37 @@ export interface HealthDetailsDTO {
   service: string;
   timestamp: string;
 }
+
+export interface EvalAiStatusDTO {
+  enabled: boolean;
+  provider: EvalProviderENUM;
+  model: string;
+}
+
+export interface EvalAiChatRequestDTO {
+  messages: Array<Record<string, unknown>>;
+}
+
+export type EvalMcpRole = 'viewer' | 'operator' | 'admin';
+
+export interface EvalApiKeyMetadataDTO {
+  id: string;
+  name: string;
+  keyPrefix: string;
+  role: EvalMcpRole;
+  scopes: string[];
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateEvalApiKeyDTO {
+  name: string;
+  role: EvalMcpRole;
+  scopes?: string[];
+}
+
+export interface IssuedEvalApiKeyDTO extends EvalApiKeyMetadataDTO {
+  plaintext: string;
+}

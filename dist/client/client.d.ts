@@ -1,4 +1,4 @@
-import type { CatalogResponseDTO, CreateCellOnRunDTO, CreateTestCaseDTO, EvalAttachmentDownload, EvalAttachmentMetadataDTO, EvalSettingsDTO, EvalSseEvent, HealthDetailsDTO, HealthStatusDTO, ListRunCellsParams, ListRunsParams, ListTestCasesParams, RotateWebhookTokenResponseDTO, RunCellDTO, RunCellsPageDTO, RunDTO, RunsPageDTO, SuiteSummaryDTO, TestCaseDTO, TestCasesPageDTO, TestProviderKeyDTO, TestProviderKeyResultDTO, TriggerRunResponseDTO, UpdateEvalSettingsDTO, UpdateTestCaseDTO, UploadAttachmentInput } from '../types/dtos.js';
+import type { CatalogResponseDTO, CreateCellOnRunDTO, CreateEvalApiKeyDTO, CreateTestCaseDTO, EvalAiChatRequestDTO, EvalAiStatusDTO, EvalApiKeyMetadataDTO, EvalAttachmentDownload, EvalAttachmentMetadataDTO, EvalSettingsDTO, EvalSseEvent, HealthDetailsDTO, HealthStatusDTO, IssuedEvalApiKeyDTO, ListRunCellsParams, ListRunsParams, ListTestCasesParams, RotateWebhookTokenResponseDTO, RunCellDTO, RunCellsPageDTO, RunDTO, RunsPageDTO, SuiteSummaryDTO, TestCaseDTO, TestCasesPageDTO, TestProviderKeyDTO, TestProviderKeyResultDTO, TriggerRunResponseDTO, UpdateEvalSettingsDTO, UpdateTestCaseDTO, UploadAttachmentInput } from '../types/dtos.js';
 export interface EvalSvcClientOptions {
     /** Base URL of eval-svc (server-side) or your authenticated proxy. */
     baseUrl: string;
@@ -75,12 +75,24 @@ export declare class EvalSvcClient {
     readonly suites: {
         summary: (tag: string) => Promise<SuiteSummaryDTO>;
     };
+    readonly ai: {
+        status: () => Promise<EvalAiStatusDTO>;
+        chat: (body: EvalAiChatRequestDTO, opts?: {
+            signal?: AbortSignal;
+        }) => Promise<Response>;
+    };
+    readonly apiKeys: {
+        list: () => Promise<EvalApiKeyMetadataDTO[]>;
+        create: (dto: CreateEvalApiKeyDTO) => Promise<IssuedEvalApiKeyDTO>;
+        revoke: (id: string) => Promise<EvalApiKeyMetadataDTO>;
+    };
     constructor(options: EvalSvcClientOptions);
     uploadAttachment(input: UploadAttachmentInput): Promise<EvalAttachmentMetadataDTO>;
     getAttachment(id: string): Promise<EvalAttachmentDownload>;
     private buildHeaders;
     private buildUrl;
     private request;
+    private requestStream;
     private streamRunEvents;
     private waitForRunCompletion;
 }
