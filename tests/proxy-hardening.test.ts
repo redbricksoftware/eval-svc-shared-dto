@@ -232,4 +232,222 @@ describe('proxy hardening', () => {
     expect(errRes.getStatus()).toBe(503);
     expect(cancelSpy).toHaveBeenCalled();
   });
+
+  it('fetch-proxy covers pre-aborted client (499), SSE timeout/network/empty-body, non-SSE timeout/network/204, and getUserId UUID filtering', async () => {
+    const abortedCtrl = new AbortController();
+    abortedCtrl.abort('gone');
+    const fetchNever = jest.fn<typeof fetch>();
+    const preAbortHandler = createFetchProxyHandler({
+      baseUrl: 'http://eval-svc:3002',
+      internalToken: 'tok',
+      fetch: fetchNever,
+    });
+    expect((await preAbortHandler(new Request('http://app.local/runs/r1/events', { signal: abortedCtrl.signal }))).status).toBe(499);
+    expect((await preAbortHandler(new Request('http://app.local/test-cases', { signal: abortedCtrl.signal }))).status).toBe(499);
+    expect(fetchNever).not.toHaveBeenCalled();
+
+    const timeoutFetch = jest.fn<typeof fetch>().mockImplementation(async (_u, init) => {
+      await new Promise((_r, reject) => init?.signal?.addEventListener('abort', () => reject(new Error('abort'))));
+      return new Response('never');
+    });
+    const timeoutHandler = createFetchProxyHandler({
+      baseUrl: 'http://eval-svc:3002',
+      internalToken: 'tok',
+      timeoutMs: 15,
+      sseConnectTimeoutMs: 15,
+      fetch: timeoutFetch,
+    });
+    expect((await timeoutHandler(new Request('http://app.local/runs/r1/events'))).status).toBe(504);
+    expect((await timeoutHandler(new Request('http://app.local/test-cases'))).status).toBe(504);
+
+    const netHandler = createFetchProxyHandler({
+      baseUrl: 'http://eval-svc:3002',
+      internalToken: 'tok',
+      fetch: jest.fn<typeof fetch>().mockRejectedValue(new Error('ECONNREFUSED')),
+    });
+    expect((await netHandler(new Request('http://app.local/runs/r1/events'))).status).toBe(502);
+    expect((await netHandler(new Request('http://app.local/test-cases'))).status).toBe(502);
+
+    const emptySseHandler = createFetchProxyHandler({
+      baseUrl: 'http://eval-svc:3002',
+      internalToken: 'tok',
+      fetch: jest.fn<typeof fetch>()
+        .mockResolvedValueOnce(new Response(null, { status: 200 }))
+        .mockResolvedValueOnce(new Response(null, { status: 204, headers: { 'x-request-id': 'req-204' } }))
+        .mockResolvedValueOnce(new Response('{}', { status: 200 })),
+      getUserId: (req) => (req.url.includes('valid') ? '11111111-2222-3333-4444-555555555555' : 'not-a-uuid'),
+    });
+    expect((await emptySseHandler(new Request('http://app.local/runs/r1/events'))).status).toBe(502);
+    const res204 = await emptySseHandler(new Request('http://app.local/test-cases?valid=1'));
+    expect(res204.status).toBe(204);
+    expect(res204.headers.get('x-request-id')).toBe('req-204');
+    expect((await emptySseHandler(new Request('http://app.local/test-cases?invalid=1'))).status).toBe(200);
+  });
+
+  it('fetch-proxy covers Content-Length fast-reject 413, SSE heartbeat enqueue, and maxDuration close', async () => {
+    const fetchMock = jest.fn<typeof fetch>().mockImplementation(async () => {
+      const stream = new ReadableStream<Uint8Array>({
+        start() {
+          // stay open until maxDuration closes
+        },
+      });
+      return new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    });
+
+    const handler = createFetchProxyHandler({
+      baseUrl: 'http://eval-svc:3002',
+      internalToken: 'tok',
+      maxBodyBytes: 10,
+      sseHeartbeatMs: 15,
+      sseMaxDurationMs: 40,
+      fetch: fetchMock,
+    });
+
+    const fast413 = await handler(
+      new Request('http://app.local/test-cases', {
+        method: 'POST',
+        headers: { 'content-length': '999' },
+        body: 'hi',
+      }),
+    );
+    expect(fast413.status).toBe(413);
+
+    const sseRes = await handler(new Request('http://app.local/runs/r1/events'));
+    expect(sseRes.status).toBe(200);
+    const text = await sseRes.text();
+    expect(text).toContain(': ping');
+  });
+
+  it('node-proxy covers SSE timeout/network/empty/5xx, non-SSE timeout/network/204, pre-parsed Buffer/string 413, and heartbeat', async () => {
+    const timeoutFetch = jest.fn<typeof fetch>().mockImplementation(async (_u, init) => {
+      await new Promise((_r, reject) => init?.signal?.addEventListener('abort', () => reject(new Error('abort'))));
+      return new Response('never');
+    });
+    const timeoutHandler = createNodeProxyHandler({
+      baseUrl: 'http://eval-svc:3002',
+      internalToken: 'tok',
+      timeoutMs: 15,
+      sseConnectTimeoutMs: 15,
+      maxBodyBytes: 10,
+      fetch: timeoutFetch,
+    });
+
+    const sse504 = createMockRes();
+    await timeoutHandler(
+      Object.assign(Readable.from([]), { method: 'GET', url: '/runs/r1/events', headers: {} }) as unknown as NodeProxyRequest,
+      sse504.res,
+    );
+    expect(sse504.getStatus()).toBe(504);
+
+    const json504 = createMockRes();
+    await timeoutHandler(
+      Object.assign(Readable.from([]), { method: 'GET', url: '/test-cases', headers: {} }) as unknown as NodeProxyRequest,
+      json504.res,
+    );
+    expect(json504.getStatus()).toBe(504);
+
+    const buf413 = createMockRes();
+    await timeoutHandler(
+      Object.assign(Readable.from([]), {
+        method: 'POST',
+        url: '/test-cases',
+        headers: {},
+        body: Buffer.alloc(11, 0x41),
+      }) as unknown as NodeProxyRequest,
+      buf413.res,
+    );
+    expect(buf413.getStatus()).toBe(413);
+
+    const str413 = createMockRes();
+    await timeoutHandler(
+      Object.assign(Readable.from([]), {
+        method: 'POST',
+        url: '/test-cases',
+        headers: {},
+        body: '0123456789abcdef',
+      }) as unknown as NodeProxyRequest,
+      str413.res,
+    );
+    expect(str413.getStatus()).toBe(413);
+
+    const netHandler = createNodeProxyHandler({
+      baseUrl: 'http://eval-svc:3002',
+      internalToken: 'tok',
+      fetch: jest.fn<typeof fetch>().mockRejectedValue(new Error('boom')),
+    });
+    const sse502 = createMockRes();
+    await netHandler(
+      Object.assign(Readable.from([]), { method: 'GET', url: '/runs/r1/events', headers: {} }) as unknown as NodeProxyRequest,
+      sse502.res,
+    );
+    expect(sse502.getStatus()).toBe(502);
+
+    const json502 = createMockRes();
+    await netHandler(
+      Object.assign(Readable.from([]), { method: 'GET', url: '/test-cases', headers: {} }) as unknown as NodeProxyRequest,
+      json502.res,
+    );
+    expect(json502.getStatus()).toBe(502);
+
+    const emptyAnd204 = createNodeProxyHandler({
+      baseUrl: 'http://eval-svc:3002',
+      internalToken: 'tok',
+      sseHeartbeatMs: 15,
+      sseMaxDurationMs: 40,
+      fetch: jest.fn<typeof fetch>()
+        .mockResolvedValueOnce(new Response(null, { status: 200 }))
+        .mockResolvedValueOnce(new Response(null, { status: 500 }))
+        .mockResolvedValueOnce(new Response('denied', { status: 403, headers: { 'content-type': 'text/html' } }))
+        .mockResolvedValueOnce(new Response(null, { status: 204 }))
+        .mockImplementationOnce(async (_u, init) => {
+          const s = new ReadableStream<Uint8Array>({
+            start(controller) {
+              init?.signal?.addEventListener('abort', () => {
+                try {
+                  controller.close();
+                } catch {
+                  // already closed
+                }
+              });
+            },
+          });
+          return new Response(s, { status: 200 });
+        }),
+    });
+    const emptyRes = createMockRes();
+    await emptyAnd204(
+      Object.assign(Readable.from([]), { method: 'GET', url: '/runs/r1/events', headers: {} }) as unknown as NodeProxyRequest,
+      emptyRes.res,
+    );
+    expect(emptyRes.getStatus()).toBe(502);
+
+    const sse500 = createMockRes();
+    await emptyAnd204(
+      Object.assign(Readable.from([]), { method: 'GET', url: '/runs/r1/events', headers: {} }) as unknown as NodeProxyRequest,
+      sse500.res,
+    );
+    expect(sse500.getStatus()).toBe(502);
+
+    const sse403 = createMockRes();
+    await emptyAnd204(
+      Object.assign(Readable.from([]), { method: 'GET', url: '/runs/r1/events', headers: {} }) as unknown as NodeProxyRequest,
+      sse403.res,
+    );
+    expect(sse403.getStatus()).toBe(403);
+    expect(sse403.getHeaders()['content-type']).toBe('application/json');
+
+    const res204 = createMockRes();
+    await emptyAnd204(
+      Object.assign(Readable.from([]), { method: 'DELETE', url: '/test-cases/1', headers: {} }) as unknown as NodeProxyRequest,
+      res204.res,
+    );
+    expect(res204.getStatus()).toBe(204);
+
+    const hbRes = createMockRes();
+    await emptyAnd204(
+      Object.assign(Readable.from([]), { method: 'GET', url: '/runs/r1/events', headers: {} }) as unknown as NodeProxyRequest,
+      hbRes.res,
+    );
+    expect(hbRes.getBody()).toContain(': ping');
+  });
 });

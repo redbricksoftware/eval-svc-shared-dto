@@ -577,4 +577,36 @@ describe('EvalSvcClient', () => {
     await expect(consumeNoBody()).rejects.toThrow(/readable body/);
     expect(calls.length).toBeGreaterThanOrEqual(13);
   });
+
+  it('merges dynamic getHeaders, handles waitForCompletion abort/timeout, and rejects invalid attachment inputs', async () => {
+    const fetchMock = jest.fn<typeof fetch>().mockImplementation(async (input, init) => {
+      const headers = new Headers(init?.headers);
+      expect(headers.get('X-Custom')).toBe('dyn-val');
+      const url = String(input);
+      if (url.endsWith('/runs/hang/events')) {
+        if (init?.signal?.aborted) {
+          return Promise.reject(init.signal.reason ?? new Error('aborted'));
+        }
+        await new Promise((_r, reject) => init?.signal?.addEventListener('abort', () => reject(new Error('aborted'))));
+        return new Response(null, { status: 200 });
+      }
+      if (url.endsWith('/attachments/err')) {
+        return new Response(JSON.stringify({ message: 'denied' }), { status: 403 });
+      }
+      return new Response(JSON.stringify({ status: 'ok' }), { status: 200 });
+    });
+
+    const client = createEvalSvcClient({
+      baseUrl: 'http://eval-svc:3002',
+      getHeaders: async () => ({ 'X-Custom': 'dyn-val' }),
+      fetch: fetchMock,
+    });
+
+    await expect(client.getAttachment('err')).rejects.toMatchObject({ status: 403 });
+    await expect(client.runs.waitForCompletion('hang', { timeoutMs: 15 })).rejects.toThrow();
+
+    const preAborted = new AbortController();
+    preAborted.abort(new Error('caller cancelled'));
+    await expect(client.runs.waitForCompletion('hang', { signal: preAborted.signal })).rejects.toThrow(/caller cancelled/);
+  });
 });
