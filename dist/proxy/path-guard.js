@@ -1,4 +1,6 @@
-const SSE_PATH_PATTERN = /\/runs\/[^/]+\/events$/;
+const SSE_PATH_PATTERN = /^\/runs\/[^/]+\/events$/;
+const STREAMING_CHAT_PATTERN = /^\/ai\/chat$/;
+const DEFAULT_BLOCKED_PREFIXES = ['/internal'];
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FORBIDDEN_DECODED_LITERAL_CHARS = /[%?#\\]/;
 function hasForbiddenDecodedChar(value) {
@@ -38,25 +40,11 @@ function normalizePosixPath(input) {
  * percent-encoding, rejects double-encoding / query / fragment / backslash /
  * control-char smuggling, normalizes dot segments, and blocks `/internal`.
  */
-export function validateAndStripProxyPath(rawPathname, stripPrefix) {
-    let stripped = rawPathname;
-    if (stripPrefix) {
-        const normalizedPrefix = stripPrefix.replace(/\/+$/, '');
-        if (normalizedPrefix) {
-            if (stripped === normalizedPrefix) {
-                stripped = '/';
-            }
-            else if (stripped.startsWith(`${normalizedPrefix}/`)) {
-                stripped = stripped.slice(normalizedPrefix.length);
-            }
-        }
-    }
-    if (!stripped || !stripped.startsWith('/')) {
-        stripped = stripped ? `/${stripped}` : '/';
-    }
+export function validateAndStripProxyPath(rawPathname, stripPrefix, blockedPrefixes = DEFAULT_BLOCKED_PREFIXES) {
+    const normalizedPrefix = stripPrefix ? stripPrefix.replace(/\/+$/, '') : '';
     let decoded;
     try {
-        decoded = decodeURIComponent(stripped);
+        decoded = decodeURIComponent(rawPathname);
     }
     catch {
         return { ok: false, status: 400, message: 'malformed path encoding' };
@@ -64,15 +52,33 @@ export function validateAndStripProxyPath(rawPathname, stripPrefix) {
     if (hasForbiddenDecodedChar(decoded)) {
         return { ok: false, status: 400, message: 'forbidden character or nested encoding in path' };
     }
-    const normalized = normalizePosixPath(decoded);
+    let normalized = normalizePosixPath(decoded.startsWith('/') ? decoded : `/${decoded}`);
+    if (normalizedPrefix) {
+        const cleanPrefix = normalizePosixPath(normalizedPrefix.startsWith('/') ? normalizedPrefix : `/${normalizedPrefix}`);
+        if (normalized === cleanPrefix) {
+            normalized = '/';
+        }
+        else if (normalized.startsWith(`${cleanPrefix}/`)) {
+            normalized = normalized.slice(cleanPrefix.length);
+        }
+    }
+    if (!normalized.startsWith('/')) {
+        normalized = `/${normalized}`;
+    }
     const lower = normalized.toLowerCase();
-    if (lower === '/internal' || lower.startsWith('/internal/')) {
-        return { ok: false, status: 403, message: 'internal paths are not proxied' };
+    for (const rawBlocked of blockedPrefixes) {
+        const blocked = (rawBlocked.replace(/\/+$/, '') || '/').toLowerCase();
+        if (lower === blocked || lower.startsWith(`${blocked}/`)) {
+            return { ok: false, status: 403, message: 'internal paths are not proxied' };
+        }
     }
     return { ok: true, path: normalized, isSse: SSE_PATH_PATTERN.test(normalized) };
 }
 export function isSseRunEventsPath(path) {
     return SSE_PATH_PATTERN.test(path);
+}
+export function isStreamingChatPath(path) {
+    return STREAMING_CHAT_PATTERN.test(path);
 }
 export function isUuid(value) {
     return typeof value === 'string' && UUID_PATTERN.test(value);

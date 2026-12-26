@@ -273,18 +273,17 @@ export class EvalSvcClient {
         method: 'POST',
         headers,
         body: form,
+        redirect: 'manual',
         signal: controller.signal,
       });
+      if (!res.ok) {
+        const errBody = await readResponseBody(res);
+        throw toApiError(res.status, errBody, `eval-svc returned HTTP ${res.status}`);
+      }
+      return (await res.json()) as EvalAttachmentMetadataDTO;
     } finally {
       clearTimeout(timer);
     }
-
-    if (!res.ok) {
-      const errBody = await readResponseBody(res);
-      throw toApiError(res.status, errBody, `eval-svc returned HTTP ${res.status}`);
-    }
-
-    return (await res.json()) as EvalAttachmentMetadataDTO;
   }
 
   async getAttachment(id: string): Promise<EvalAttachmentDownload> {
@@ -292,29 +291,29 @@ export class EvalSvcClient {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
 
-    let res: Response;
     try {
-      res = await this.fetchImpl(this.buildUrl(`/attachments/${encodeURIComponent(id)}`), {
+      const res = await this.fetchImpl(this.buildUrl(`/attachments/${encodeURIComponent(id)}`), {
         method: 'GET',
         headers,
+        redirect: 'manual',
         signal: controller.signal,
       });
+
+      if (!res.ok) {
+        const errBody = await readResponseBody(res);
+        throw toApiError(res.status, errBody, `eval-svc returned HTTP ${res.status}`);
+      }
+
+      const data = await res.arrayBuffer();
+      return {
+        data,
+        mimeType: res.headers.get('content-type') ?? 'application/octet-stream',
+        byteSize: data.byteLength,
+        cacheControl: res.headers.get('cache-control'),
+      };
     } finally {
       clearTimeout(timer);
     }
-
-    if (!res.ok) {
-      const errBody = await readResponseBody(res);
-      throw toApiError(res.status, errBody, `eval-svc returned HTTP ${res.status}`);
-    }
-
-    const data = await res.arrayBuffer();
-    return {
-      data,
-      mimeType: res.headers.get('content-type') ?? 'application/octet-stream',
-      byteSize: data.byteLength,
-      cacheControl: res.headers.get('cache-control'),
-    };
   }
 
   private async buildHeaders(opts: {
@@ -370,32 +369,32 @@ export class EvalSvcClient {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
 
-    let res: Response;
     try {
-      res = await this.fetchImpl(this.buildUrl(path, opts.query), {
+      const res = await this.fetchImpl(this.buildUrl(path, opts.query), {
         method,
         headers,
         body: hasBody ? JSON.stringify(opts.body) : undefined,
+        redirect: 'manual',
         signal: controller.signal,
       });
+
+      if (!res.ok) {
+        const errBody = await readResponseBody(res);
+        throw toApiError(res.status, errBody, `eval-svc returned HTTP ${res.status}`);
+      }
+
+      if (res.status === 204) {
+        return undefined as T;
+      }
+
+      const text = await res.text();
+      if (text === '') {
+        return undefined as T;
+      }
+      return JSON.parse(text) as T;
     } finally {
       clearTimeout(timer);
     }
-
-    if (!res.ok) {
-      const errBody = await readResponseBody(res);
-      throw toApiError(res.status, errBody, `eval-svc returned HTTP ${res.status}`);
-    }
-
-    if (res.status === 204) {
-      return undefined as T;
-    }
-
-    const text = await res.text();
-    if (text === '') {
-      return undefined as T;
-    }
-    return JSON.parse(text) as T;
   }
 
   private async *streamRunEvents(
@@ -406,6 +405,7 @@ export class EvalSvcClient {
     const res = await this.fetchImpl(this.buildUrl(`/runs/${encodeURIComponent(runId)}/events`), {
       method: 'GET',
       headers,
+      redirect: 'manual',
       signal: opts?.signal,
     });
     if (!res.ok) {
@@ -449,6 +449,7 @@ export class EvalSvcClient {
       }
     } finally {
       if (timer !== undefined) clearTimeout(timer);
+      controller.abort();
       opts?.signal?.removeEventListener('abort', onExternalAbort);
     }
 

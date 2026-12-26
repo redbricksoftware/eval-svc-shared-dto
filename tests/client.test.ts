@@ -517,4 +517,64 @@ describe('EvalSvcClient', () => {
 
     await expect(client.suites.summary('microscope-v1')).resolves.toEqual(summary);
   });
+
+  it('covers remaining testCases, runs, catalog, settings, health methods and SSE/empty-body edge cases', async () => {
+    const calls: string[] = [];
+    const fetchMock = jest.fn<typeof fetch>().mockImplementation(async (input, init) => {
+      const url = String(input);
+      calls.push(`${init?.method ?? 'GET'} ${url}`);
+      if (url.endsWith('/healthz')) return new Response(JSON.stringify({ status: 'ok' }), { status: 200 });
+      if (url.endsWith('/health')) return new Response(JSON.stringify({ service: 'eval-svc', timestamp: '2026-01-01T00:00:00Z' }), { status: 200 });
+      if (url.endsWith('/catalog')) return new Response(JSON.stringify({ models: [] }), { status: 200 });
+      if (url.endsWith('/catalog/ollama/refresh')) return new Response(JSON.stringify({ models: [] }), { status: 200 });
+      if (url.endsWith('/settings')) return new Response(JSON.stringify({ judgeModelId: 'gpt-4o' }), { status: 200 });
+      if (url.endsWith('/runs/latest')) return new Response(JSON.stringify({ items: [] }), { status: 200 });
+      if (url.includes('/runs/r1/cells/c1/rerun')) return new Response('', { status: 200 });
+      if (url.endsWith('/runs/r1/cells/c1')) return new Response(JSON.stringify({ id: 'c1' }), { status: 200 });
+      if (url.endsWith('/runs/r1/cells')) return new Response(JSON.stringify({ id: 'c2' }), { status: 201 });
+      if (url.includes('/test-cases/tc1/runs')) return new Response(JSON.stringify({ items: [], nextCursor: null }), { status: 200 });
+      if (url.endsWith('/test-cases/tc1/clone')) return new Response(JSON.stringify({ id: 'tc2' }), { status: 201 });
+      if (url.endsWith('/test-cases/tc1') && init?.method === 'PATCH') return new Response(JSON.stringify({ id: 'tc1' }), { status: 200 });
+      if (url.endsWith('/runs/err/events')) return new Response(JSON.stringify({ message: 'no access' }), { status: 403 });
+      if (url.endsWith('/runs/nobody/events')) return new Response(null, { status: 200 });
+      if (url.endsWith('/attachments') && init?.method === 'POST') return new Response(JSON.stringify({ message: 'too large' }), { status: 413 });
+      return new Response(JSON.stringify({ id: 'ok' }), { status: 200 });
+    });
+
+    const client = createEvalSvcClient({
+      baseUrl: 'http://eval-svc:3002',
+      internalToken: 'tok',
+      fetch: fetchMock,
+    });
+
+    await client.health.healthz();
+    await client.health.health();
+    await client.catalog.getModels();
+    await client.catalog.refreshOllama();
+    await client.settings.get();
+    await client.testCases.update('tc1', { name: 'updated' });
+    await client.testCases.clone('tc1', 'cloned');
+    await client.testCases.listRuns('tc1', { limit: 5 });
+    await client.runs.getLatestBatch([]);
+    await client.runs.getLatestBatch(['tc1']);
+    await client.testCases.run('tc1', { userId: '00000000-0000-0000-0000-000000000001' });
+    await client.runs.getCell('r1', 'c1');
+    await client.runs.rerunCell('r1', 'c1');
+    await client.runs.addCell('r1', { provider: EvalProviderENUM.OPENAI, modelId: 'gpt-4o' });
+
+    await expect(
+      client.uploadAttachment({ filename: 'x.png', mimeType: 'image/png', dataBase64: 'AA==' }),
+    ).rejects.toMatchObject({ status: 413 });
+
+    const consumeErr = async () => {
+      for await (const _e of client.runs.streamEvents('err')) void _e;
+    };
+    await expect(consumeErr()).rejects.toMatchObject({ status: 403 });
+
+    const consumeNoBody = async () => {
+      for await (const _e of client.runs.streamEvents('nobody')) void _e;
+    };
+    await expect(consumeNoBody()).rejects.toThrow(/readable body/);
+    expect(calls.length).toBeGreaterThanOrEqual(13);
+  });
 });

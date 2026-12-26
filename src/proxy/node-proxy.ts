@@ -1,5 +1,9 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import type { ReadableStream as NodeWebReadableStream } from 'node:stream/web';
 import {
+  isStreamingChatPath,
   isUuid,
   validateAndStripProxyPath,
   type EvalSvcProxyBaseOptions,
@@ -22,12 +26,14 @@ export interface NodeProxyHandlerOptions extends EvalSvcProxyBaseOptions {
 
 const SAFE_RESPONSE_HEADERS = [
   'content-type',
-  'content-length',
   'cache-control',
   'etag',
   'content-disposition',
   'location',
   'x-request-id',
+  'x-content-type-options',
+  'x-vercel-ai-ui-message-stream',
+  'x-accel-buffering',
   'retry-after',
 ] as const;
 
@@ -156,6 +162,7 @@ export function createNodeProxyHandler(
       if (!upstream.ok) {
         res.off('close', onClose);
         if (upstream.status >= 500) {
+          void upstream.body?.cancel().catch(() => undefined);
           if (upstream.status === 503) {
             writeJson(res, 503, { message: 'eval-svc is temporarily unavailable', upstreamStatus: 503 });
           } else {
@@ -164,8 +171,13 @@ export function createNodeProxyHandler(
           return;
         }
         const errText = await upstream.text().catch(() => '');
+        const upstreamCt = upstream.headers.get('content-type') ?? 'application/json';
+        const safeCt =
+          upstreamCt.includes('application/json') || upstreamCt.startsWith('text/plain')
+            ? upstreamCt
+            : 'application/json';
         res.statusCode = upstream.status;
-        res.setHeader('Content-Type', upstream.headers.get('content-type') ?? 'application/json');
+        res.setHeader('Content-Type', safeCt);
         res.end(errText || JSON.stringify({ message: `eval-svc returned ${upstream.status}` }));
         return;
       }
@@ -185,7 +197,11 @@ export function createNodeProxyHandler(
 
       const heartbeatTimer = setInterval(() => {
         if (!res.writableEnded && !res.destroyed) {
-          res.write(': ping\n\n');
+          try {
+            res.write(': ping\n\n');
+          } catch {
+            cleanup();
+          }
         }
       }, sseHeartbeatMs);
 
@@ -221,20 +237,33 @@ export function createNodeProxyHandler(
       return;
     }
 
+    const isStreaming = isStreamingChatPath(guard.path);
     const effectiveMaxBodyBytes =
       options.maxBodyBytes ??
-      (guard.path === '/attachments' || guard.path === '/attachments/'
-        ? ATTACHMENT_MAX_BODY_BYTES
-        : DEFAULT_MAX_BODY_BYTES);
+      (guard.path === '/attachments' ? ATTACHMENT_MAX_BODY_BYTES : DEFAULT_MAX_BODY_BYTES);
     const timeoutCtrl = new AbortController();
-    const timer = setTimeout(() => timeoutCtrl.abort('timeout'), timeoutMs);
+    const timer = setTimeout(() => timeoutCtrl.abort('timeout'), isStreaming ? Math.max(timeoutMs, 120_000) : timeoutMs);
+    const onClientClose = (): void => {
+      if (!res.writableEnded) timeoutCtrl.abort('client-closed');
+    };
+    if (typeof res.once === 'function') {
+      res.once('close', onClientClose);
+    }
+    const cleanupAbort = (): void => {
+      clearTimeout(timer);
+      if (typeof res.off === 'function') {
+        res.off('close', onClientClose);
+      } else if (typeof res.removeListener === 'function') {
+        res.removeListener('close', onClientClose);
+      }
+    };
     const hasBody = method === 'POST' || method === 'PUT' || method === 'PATCH';
     let rawBody: Buffer | string | undefined;
     if (hasBody) {
       try {
         rawBody = await readRawBody(req, effectiveMaxBodyBytes);
       } catch (err) {
-        clearTimeout(timer);
+        cleanupAbort();
         if (err instanceof BodyTooLargeError) {
           writeJson(res, 413, { message: err.message });
           return;
@@ -256,7 +285,10 @@ export function createNodeProxyHandler(
         signal: timeoutCtrl.signal,
       });
     } catch {
-      clearTimeout(timer);
+      cleanupAbort();
+      if (timeoutCtrl.signal.reason === 'client-closed') {
+        return;
+      }
       if (timeoutCtrl.signal.reason === 'timeout') {
         writeJson(res, 504, { message: 'eval-svc timed out' });
         return;
@@ -264,9 +296,10 @@ export function createNodeProxyHandler(
       writeJson(res, 502, { message: 'eval-svc is unreachable' });
       return;
     }
-    clearTimeout(timer);
 
     if (upstream.status >= 500) {
+      cleanupAbort();
+      void upstream.body?.cancel().catch(() => undefined);
       if (upstream.status === 503) {
         writeJson(res, 503, { message: 'eval-svc is temporarily unavailable', upstreamStatus: 503 });
       } else {
@@ -281,12 +314,34 @@ export function createNodeProxyHandler(
       if (val) res.setHeader(h, val);
     }
 
-    if (upstream.status === 204) {
+    if (upstream.status === 204 || !upstream.body) {
+      cleanupAbort();
       res.end();
       return;
     }
 
-    const buf = Buffer.from(await upstream.arrayBuffer());
-    res.end(buf);
+    if (isStreaming && typeof res.write === 'function') {
+      if (typeof res.flushHeaders === 'function') {
+        res.flushHeaders();
+      }
+      try {
+        await pipeline(Readable.fromWeb(upstream.body as NodeWebReadableStream<Uint8Array>), res);
+      } catch {
+        if (!res.writableEnded) {
+          res.end();
+        }
+      } finally {
+        cleanupAbort();
+      }
+      return;
+    }
+
+    try {
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      res.setHeader('Content-Length', String(buf.byteLength));
+      res.end(buf);
+    } finally {
+      cleanupAbort();
+    }
   };
 }

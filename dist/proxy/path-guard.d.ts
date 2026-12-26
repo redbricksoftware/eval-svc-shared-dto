@@ -12,8 +12,9 @@ export type PathGuardResult = {
  * percent-encoding, rejects double-encoding / query / fragment / backslash /
  * control-char smuggling, normalizes dot segments, and blocks `/internal`.
  */
-export declare function validateAndStripProxyPath(rawPathname: string, stripPrefix?: string): PathGuardResult;
+export declare function validateAndStripProxyPath(rawPathname: string, stripPrefix?: string, blockedPrefixes?: readonly string[]): PathGuardResult;
 export declare function isSseRunEventsPath(path: string): boolean;
+export declare function isStreamingChatPath(path: string): boolean;
 export declare function isUuid(value: string | null | undefined): value is string;
 export interface EvalSvcProxyBaseOptions {
     /** Internal base URL of eval-svc, e.g. `http://eval-svc:3002`. */
@@ -22,6 +23,8 @@ export interface EvalSvcProxyBaseOptions {
     internalToken: string;
     /** Mount prefix to strip from inbound request paths, e.g. `/admin/eval-svc`. */
     stripPrefix?: string;
+    /** Additional normalized path prefixes to block with 403 (default: `['/internal']`). */
+    blockedPrefixes?: readonly string[];
     /** Timeout (ms) for standard JSON requests (default 15_000). */
     timeoutMs?: number;
     /** Maximum inbound request body size in bytes for Node proxy (default 5 MiB). */
